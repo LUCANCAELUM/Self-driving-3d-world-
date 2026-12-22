@@ -1,0 +1,6 @@
+{
+  "name": "Autonomous City 3D",
+  "description": "An interactive 3D procedural smart city with autonomous self-driving vehicles, multi-camera views, real-time LiDAR & radar sensor telemetry, traffic management, and manual driving mode.",
+  "permissions": [],
+  "capabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

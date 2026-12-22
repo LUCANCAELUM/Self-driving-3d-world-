@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Autonomous City 3D</title>
+  <meta name="description" content="An interactive 3D procedural smart city with autonomous self-driving vehicles, multi-camera views, real-time LiDAR & radar sensor telemetry, traffic management, and manual driving mode." />
+  <meta property="og:title" content="Autonomous City 3D" />
+  <meta property="og:description" content="An interactive 3D procedural smart city with autonomous self-driving vehicles, multi-camera views, real-time LiDAR & radar sensor telemetry, traffic management, and manual driving mode." />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <!-- Top-left Brand & Fleet Stats -->
+  <div class="hud-panel top-left">
+    <div class="title-row">
+      <span class="dot-live"></span>
+      <h1>Autonomous City 3D</h1>
+      <span class="badge-version">v2.0 Pro</span>
+    </div>
+    <p class="subtitle">Procedural smart city & autonomous vehicle simulation</p>
+    <div class="stats-grid">
+      <div class="stat">
+        <span class="stat-label">Fleet</span>
+        <span class="stat-value" id="stat-cars">22</span>
+      </div>
+      <div class="stat">
+        <span class="stat-label">Avg Speed</span>
+        <span class="stat-value" id="stat-speed">0 km/h</span>
+      </div>
+      <div class="stat">
+        <span class="stat-label">Yielding</span>
+        <span class="stat-value" id="stat-braking">0</span>
+      </div>
+      <div class="stat">
+        <span class="stat-label">Distance</span>
+        <span class="stat-value" id="stat-distance">0 m</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top-right Camera Controls -->
+  <div class="hud-panel top-right">
+    <div class="panel-header">
+      <span class="panel-label">Camera Perspective</span>
+      <span class="key-hint">Press C</span>
+    </div>
+    <div class="btn-group">
+      <button class="btn active" data-cam="orbit" title="Free orbit view">Orbit</button>
+      <button class="btn" data-cam="chase" title="Follow vehicle">Chase</button>
+      <button class="btn" data-cam="cockpit" title="Driver cockpit / hood view">Cockpit</button>
+      <button class="btn" data-cam="top" title="Drone top-down view">Drone</button>
+      <button class="btn" data-cam="cctv" title="Intersection CCTV">CCTV</button>
+    </div>
+    <div class="vehicle-nav-row" style="margin-top: 8px;">
+      <button class="btn secondary sm" id="btn-prev-car" style="display: none;" title="Previous car">◀ Prev</button>
+      <button class="btn secondary sm" id="btn-next-car" style="display: none; flex: 1;" title="Next car (Tab)">Next Car (Tab) ▶</button>
+      <button class="btn drive-btn sm" id="btn-drive-toggle" title="Take manual control with WASD">Drive Car (WASD)</button>
+    </div>
+  </div>
+
+  <!-- Right Side: Selected Vehicle Telemetry / Inspector -->
+  <div class="hud-panel right-inspector">
+    <div class="inspector-header">
+      <div>
+        <div class="inspector-title" id="telem-car-title">#1 Cyber Robotaxi</div>
+        <div class="inspector-subtitle">Active Autonomous Telemetry</div>
+      </div>
+      <span class="badge-pill pill-auto" id="telem-badge">AUTONOMOUS</span>
+    </div>
+
+    <!-- Speedometer -->
+    <div class="speedo-box">
+      <div class="speedo-main">
+        <span class="speedo-val" id="telem-speed">0</span>
+        <span class="speedo-unit">KM/H</span>
+      </div>
+      <div class="speedo-sub" id="telem-mph">0 mph</div>
+    </div>
+
+    <!-- Throttle / Brake Gauges -->
+    <div class="gauge-group">
+      <div class="gauge-row">
+        <span class="gauge-label">Throttle</span>
+        <div class="gauge-track">
+          <div class="gauge-fill fill-throttle" id="telem-throttle" style="width: 0%;"></div>
+        </div>
+      </div>
+      <div class="gauge-row">
+        <span class="gauge-label">Brake</span>
+        <div class="gauge-track">
+          <div class="gauge-fill fill-brake" id="telem-brake" style="width: 0%;"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- AI State & Sensor Metrics -->
+    <div class="metrics-grid">
+      <div class="metric-item">
+        <span class="metric-label">Steering</span>
+        <span class="metric-val" id="telem-steer">0°</span>
+      </div>
+      <div class="metric-item">
+        <span class="metric-label">Obstacle Dist</span>
+        <span class="metric-val" id="telem-obstacle">Clear</span>
+      </div>
+    </div>
+
+    <div class="state-container">
+      <span class="metric-label">Autopilot Status</span>
+      <div class="telem-state-badge" id="telem-state">CRUISING</div>
+    </div>
+  </div>
+
+  <!-- Bottom-Right Live City Radar Mini-Map -->
+  <div class="hud-panel bottom-right-radar">
+    <div class="radar-header">
+      <span class="radar-title">City Radar</span>
+      <span class="radar-hint">Click to jump</span>
+    </div>
+    <canvas id="minimap-canvas" width="160" height="160"></canvas>
+  </div>
+
+  <!-- Manual Drive Active Banner (shown when in manual drive) -->
+  <div class="manual-help-banner" id="manual-help-badge" style="display: none;">
+    <span class="pulse-indicator"></span>
+    <span>MANUAL DRIVE: <strong>W/S</strong>: Throttle/Brake · <strong>A/D</strong>: Steer · <strong>Space</strong>: Handbrake · <strong>H</strong>: Honk Horn</span>
+  </div>
+
+  <!-- Bottom Control Bar -->
+  <div class="hud-panel bottom-bar">
+    <!-- Sim Speed -->
+    <div class="control-item">
+      <label for="sim-speed">Speed: <span id="sim-speed-val">1.0x</span></label>
+      <input type="range" id="sim-speed" min="0.1" max="2.5" step="0.1" value="1.0" />
+    </div>
+
+    <div class="divider"></div>
+
+    <!-- Weather & Atmosphere -->
+    <div class="control-item">
+      <div class="btn-group sm">
+        <button class="btn active" data-weather="day" title="Bright Day">☀️ Day</button>
+        <button class="btn" data-weather="sunset" title="Golden Sunset">🌅 Sunset</button>
+        <button class="btn" data-weather="night" title="Cyber Night">🌙 Night</button>
+        <button class="btn" data-weather="rain" title="Rain & Wet Asphalt">🌧️ Rain</button>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <!-- Sensor Debug Toggles -->
+    <div class="control-item">
+      <div class="btn-group sm">
+        <button class="btn secondary" id="btn-lidar" title="Toggle 360 LiDAR Scan Rays">LiDAR</button>
+        <button class="btn secondary" id="btn-radar" title="Toggle Front Radar Frustum">Radar</button>
+        <button class="btn secondary" id="btn-path" title="Toggle Trajectory Path">Path</button>
+        <button class="btn secondary" id="btn-ring" title="Toggle Ground Ring">Ring</button>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <!-- Fleet Actions -->
+    <div class="control-item">
+      <button class="btn secondary sm" id="btn-add-car" title="Add autonomous vehicle">+ Car</button>
+      <button class="btn secondary sm" id="btn-remove-car" title="Remove vehicle">− Car</button>
+      <button class="btn alert-btn sm" id="btn-emergency" title="Spawn Emergency Responder Ambulance with Siren">+ Ambulance</button>
+    </div>
+
+    <div class="divider"></div>
+
+    <!-- Audio & Pause -->
+    <div class="control-item">
+      <button class="btn secondary sm" id="btn-audio" title="Toggle Web Audio engine sounds">Audio: Off</button>
+      <button class="btn secondary sm" id="btn-pause" title="Pause simulation">Pause</button>
+    </div>
+  </div>
+
+  <div class="hint">
+    <span>🖱️ Drag to orbit · Scroll to zoom · Click car to follow · Click traffic light to toggle phase · Keys: <strong>Tab</strong> cycle, <strong>C</strong> camera, <strong>N</strong> weather</span>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
