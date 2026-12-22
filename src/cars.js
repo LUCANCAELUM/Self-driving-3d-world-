@@ -579,21 +579,29 @@ export class AutonomousCar {
       }
     }
 
-    // 5. Pedestrian Collision Avoidance
+    // 5. Pedestrian Crosswalk & Obstacle Yielding
     for (const ped of pedestrians) {
       const px = ped.mesh.position.x - this.mesh.position.x;
       const pz = ped.mesh.position.z - this.mesh.position.z;
       const dist = Math.hypot(px, pz);
-      if (dist > 9.0) continue;
+      if (dist > 14.0) continue;
 
       const forwardProj = px * forwardX + pz * forwardZ;
       const lateralDist = Math.abs(px * -forwardZ + pz * forwardX);
 
-      if (forwardProj > 0.5 && lateralDist < 2.2) {
-        desiredSpeed = 0;
-        this.isBraking = true;
-        this.aiState = 'YIELDING (PEDESTRIAN)';
-        break;
+      // Check if pedestrian is in the car's lane or actively crossing the crosswalk ahead
+      if (forwardProj > 0.6 && lateralDist < 3.2) {
+        this.nearestObstacleDist = Math.min(this.nearestObstacleDist, forwardProj);
+        if (forwardProj < 7.5 || ped.state === 'CROSSING_ROAD') {
+          desiredSpeed = 0;
+          this.isBraking = true;
+          this.aiState = 'YIELDING (PEDESTRIAN)';
+          break;
+        } else {
+          desiredSpeed = Math.min(desiredSpeed, 3.2);
+          this.isBraking = true;
+          this.aiState = 'CAUTION (PEDESTRIAN AHEAD)';
+        }
       }
     }
 

@@ -17,13 +17,30 @@
     <div class="title-row">
       <span class="dot-live"></span>
       <h1>Autonomous City 3D</h1>
-      <span class="badge-version">v2.0 Pro</span>
+      <span class="badge-version">v2.1 Pro</span>
     </div>
     <p class="subtitle">Procedural smart city & autonomous vehicle simulation</p>
+
+    <!-- HUD Color Theme Selector -->
+    <div class="theme-row">
+      <span class="theme-label">HUD Theme</span>
+      <div class="theme-pills">
+        <button class="theme-pill active" data-theme="default-cyan" title="Cyber Cyan"><span class="swatch swatch-cyan"></span>Cyan</button>
+        <button class="theme-pill" data-theme="cyber-green" title="Cyberpunk Neon Green"><span class="swatch swatch-green"></span>Neon Green</button>
+        <button class="theme-pill" data-theme="tesla-white" title="Tesla Minimalist White"><span class="swatch swatch-white"></span>Tesla White</button>
+        <button class="theme-pill" data-theme="amber-military" title="Amber Military HUD"><span class="swatch swatch-amber"></span>Amber</button>
+        <button class="theme-pill" data-theme="synthwave" title="Synthwave Sunset"><span class="swatch swatch-pink"></span>Synthwave</button>
+      </div>
+    </div>
+
     <div class="stats-grid">
       <div class="stat">
-        <span class="stat-label">Fleet</span>
+        <span class="stat-label">Vehicles</span>
         <span class="stat-value" id="stat-cars">22</span>
+      </div>
+      <div class="stat">
+        <span class="stat-label">Pedestrians</span>
+        <span class="stat-value" id="stat-pedestrians">24</span>
       </div>
       <div class="stat">
         <span class="stat-label">Avg Speed</span>
@@ -32,10 +49,6 @@
       <div class="stat">
         <span class="stat-label">Yielding</span>
         <span class="stat-value" id="stat-braking">0</span>
-      </div>
-      <div class="stat">
-        <span class="stat-label">Distance</span>
-        <span class="stat-value" id="stat-distance">0 m</span>
       </div>
     </div>
   </div>
@@ -162,10 +175,12 @@
 
     <div class="divider"></div>
 
-    <!-- Fleet Actions -->
+    <!-- Fleet & Pedestrian Actions -->
     <div class="control-item">
       <button class="btn secondary sm" id="btn-add-car" title="Add autonomous vehicle">+ Car</button>
       <button class="btn secondary sm" id="btn-remove-car" title="Remove vehicle">− Car</button>
+      <button class="btn secondary sm" id="btn-add-ped" title="Add walking pedestrian">+ Ped</button>
+      <button class="btn secondary sm" id="btn-remove-ped" title="Remove pedestrian">− Ped</button>
       <button class="btn alert-btn sm" id="btn-emergency" title="Spawn Emergency Responder Ambulance with Siren">+ Ambulance</button>
     </div>
 

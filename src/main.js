@@ -81,6 +81,73 @@ const CCTV_POSITIONS = [
   { pos: new THREE.Vector3(gridCoord(1) - 8, 15, gridCoord(3) - 8), target: new THREE.Vector3(gridCoord(1), 1, gridCoord(3)) },
 ];
 
+// HUD UI Element References
+const statCars = document.getElementById('stat-cars');
+const statPedestrians = document.getElementById('stat-pedestrians');
+const statSpeed = document.getElementById('stat-speed');
+const statBraking = document.getElementById('stat-braking');
+const statDistance = document.getElementById('stat-distance');
+
+const telemSpeed = document.getElementById('telem-speed');
+const telemMph = document.getElementById('telem-mph');
+const telemThrottle = document.getElementById('telem-throttle');
+const telemBrake = document.getElementById('telem-brake');
+const telemSteer = document.getElementById('telem-steer');
+const telemState = document.getElementById('telem-state');
+const telemObstacle = document.getElementById('telem-obstacle');
+const telemCarTitle = document.getElementById('telem-car-title');
+const telemBadge = document.getElementById('telem-badge');
+
+const btnNextCar = document.getElementById('btn-next-car');
+const btnPrevCar = document.getElementById('btn-prev-car');
+const btnDriveToggle = document.getElementById('btn-drive-toggle');
+const camButtons = document.querySelectorAll('[data-cam]');
+const weatherButtons = document.querySelectorAll('[data-weather]');
+const manualHelpBadge = document.getElementById('manual-help-badge');
+
+// HUD Color Theme Selector Logic
+const themePills = document.querySelectorAll('[data-theme]');
+function setTheme(themeId) {
+  document.documentElement.setAttribute('data-theme', themeId);
+  try {
+    localStorage.setItem('autonomous-city-theme', themeId);
+  } catch (e) {}
+  themePills.forEach((p) => p.classList.toggle('active', p.dataset.theme === themeId));
+}
+
+try {
+  const savedTheme = localStorage.getItem('autonomous-city-theme') || 'default-cyan';
+  setTheme(savedTheme);
+} catch (e) {
+  setTheme('default-cyan');
+}
+
+themePills.forEach((pill) => {
+  pill.addEventListener('click', () => {
+    sound.playClick();
+    setTheme(pill.dataset.theme);
+  });
+});
+
+function updateFleetCounter() {
+  if (statCars) statCars.textContent = String(cars.length);
+  if (statPedestrians && pedestrianSystem) statPedestrians.textContent = String(pedestrianSystem.pedestrians.length);
+}
+
+// Global Sensor Visualizer States
+const sensorState = {
+  lidar: false,
+  radar: false,
+  path: false,
+  ring: false,
+};
+
+function applySensorToggle(type) {
+  sensorState[type] = !sensorState[type];
+  cars.forEach((c) => c.setSensorVis(type, sensorState[type]));
+  return sensorState[type];
+}
+
 // Spawning Logic
 function spawnCar(modelType = null) {
   if (cars.length >= 48) return;
@@ -111,56 +178,6 @@ for (let i = 0; i < 22; i++) {
   spawnCar(i === 0 ? 'robotaxi' : (i === 6 ? 'emergency' : null));
 }
 
-// Global Sensor Visualizer States
-const sensorState = {
-  lidar: false,
-  radar: false,
-  path: false,
-  ring: false,
-};
-
-function applySensorToggle(type) {
-  sensorState[type] = !sensorState[type];
-  cars.forEach((c) => c.setSensorVis(type, sensorState[type]));
-  return sensorState[type];
-}
-
-// MiniMap Initialization
-const minimap = new MiniMap('minimap-canvas', world, (intersection) => {
-  // Jump camera to clicked intersection
-  controls.target.set(intersection.x, 1, intersection.z);
-  camera.position.set(intersection.x + 35, 32, intersection.z + 35);
-  setCameraMode('orbit');
-  sound.playClick();
-});
-
-// HUD UI Element References
-const statCars = document.getElementById('stat-cars');
-const statSpeed = document.getElementById('stat-speed');
-const statBraking = document.getElementById('stat-braking');
-const statDistance = document.getElementById('stat-distance');
-
-const telemSpeed = document.getElementById('telem-speed');
-const telemMph = document.getElementById('telem-mph');
-const telemThrottle = document.getElementById('telem-throttle');
-const telemBrake = document.getElementById('telem-brake');
-const telemSteer = document.getElementById('telem-steer');
-const telemState = document.getElementById('telem-state');
-const telemObstacle = document.getElementById('telem-obstacle');
-const telemCarTitle = document.getElementById('telem-car-title');
-const telemBadge = document.getElementById('telem-badge');
-
-const btnNextCar = document.getElementById('btn-next-car');
-const btnPrevCar = document.getElementById('btn-prev-car');
-const btnDriveToggle = document.getElementById('btn-drive-toggle');
-const camButtons = document.querySelectorAll('[data-cam]');
-const weatherButtons = document.querySelectorAll('[data-weather]');
-const manualHelpBadge = document.getElementById('manual-help-badge');
-
-function updateFleetCounter() {
-  if (statCars) statCars.textContent = String(cars.length);
-}
-
 // Camera Mode Switcher
 function setCameraMode(mode) {
   cameraMode = mode;
@@ -179,6 +196,15 @@ function setCameraMode(mode) {
     controls.target.copy(c.target);
   }
 }
+
+// MiniMap Initialization
+const minimap = new MiniMap('minimap-canvas', world, (intersection) => {
+  // Jump camera to clicked intersection
+  controls.target.set(intersection.x, 1, intersection.z);
+  camera.position.set(intersection.x + 35, 32, intersection.z + 35);
+  setCameraMode('orbit');
+  sound.playClick();
+});
 
 camButtons.forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -282,6 +308,16 @@ document.getElementById('btn-add-car')?.addEventListener('click', () => {
 document.getElementById('btn-remove-car')?.addEventListener('click', () => {
   sound.playClick();
   removeCar();
+});
+document.getElementById('btn-add-ped')?.addEventListener('click', () => {
+  sound.playClick();
+  pedestrianSystem.spawnPedestrian();
+  updateFleetCounter();
+});
+document.getElementById('btn-remove-ped')?.addEventListener('click', () => {
+  sound.playClick();
+  pedestrianSystem.removePedestrian();
+  updateFleetCounter();
 });
 document.getElementById('btn-emergency')?.addEventListener('click', spawnEmergency);
 
@@ -393,11 +429,11 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
   pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
   raycaster.setFromCamera(pointer, camera);
 
-  // 1. Check if clicked a traffic light pole/signal head
+  // 1. Check if clicked a traffic light pole/signal head or car or pedestrian
   const allHits = raycaster.intersectObjects(scene.children, true);
   for (const hit of allHits) {
     let obj = hit.object;
-    while (obj && !obj.userData?.isTrafficLight && !obj.userData?.car) obj = obj.parent;
+    while (obj && !obj.userData?.isTrafficLight && !obj.userData?.car && !obj.userData?.pedestrian) obj = obj.parent;
 
     if (obj && obj.userData?.isTrafficLight) {
       const { gx, gz } = obj.userData;
@@ -408,6 +444,13 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
     if (obj && obj.userData?.car) {
       followedIndex = cars.indexOf(obj.userData.car);
       setCameraMode('chase');
+      sound.playClick();
+      return;
+    }
+    if (obj && obj.userData?.pedestrian) {
+      const pos = obj.userData.pedestrian.mesh.position;
+      controls.target.set(pos.x, 1.2, pos.z);
+      camera.position.set(pos.x + 9, 6, pos.z + 9);
       sound.playClick();
       return;
     }
@@ -432,7 +475,7 @@ function animate() {
 
   if (dt > 0) {
     world.update(dt);
-    pedestrianSystem.update(dt);
+    pedestrianSystem.update(dt, cars);
     for (const car of cars) {
       car.update(dt, cars, pedestrianSystem.pedestrians);
     }
@@ -498,6 +541,7 @@ function updateTelemetry(targetCar) {
   if (statSpeed) statSpeed.textContent = `${avgKmh} km/h`;
   if (statBraking) statBraking.textContent = String(brakingCount);
   if (statDistance) statDistance.textContent = `${totalDist} m`;
+  if (statPedestrians) statPedestrians.textContent = String(pedestrianSystem.pedestrians.length);
 
   // Followed Vehicle Inspector
   const carKmh = Math.round(Math.abs(targetCar.speed) * 3.6);
