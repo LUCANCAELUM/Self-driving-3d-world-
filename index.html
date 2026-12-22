@@ -12,13 +12,21 @@
 <body>
   <div id="canvas-container"></div>
 
+  <!-- Floating Zen Mode Exit Pill (shown only in Zen Mode) -->
+  <button class="zen-exit-pill" id="btn-zen-exit" style="display: none;" title="Show HUD (Z)">Exit Zen (Z)</button>
+
+  <!-- Toast Notification -->
+  <div class="toast-banner" id="toast-banner" style="display: none;"></div>
+
   <!-- Top-left Brand & Fleet Stats -->
-  <div class="hud-panel top-left">
+  <div class="hud-panel top-left collapsible-panel" data-panel="stats">
     <div class="title-row">
       <span class="dot-live"></span>
       <h1>Autonomous City 3D</h1>
       <span class="badge-version">v2.1 Pro</span>
+      <button class="panel-collapse-btn" data-collapse="stats" title="Collapse/expand panel">−</button>
     </div>
+    <div class="panel-body">
     <p class="subtitle">Procedural smart city & autonomous vehicle simulation</p>
 
     <!-- HUD Color Theme Selector -->
@@ -51,18 +59,56 @@
         <span class="stat-value" id="stat-braking">0</span>
       </div>
     </div>
+    </div>
+  </div>
+
+  <!-- Left Side: Interactive AV Scenarios & Road Hazards Panel -->
+  <div class="hud-panel incidents-panel collapsible-panel" data-panel="incidents" id="incidents-panel">
+    <div class="panel-header" style="margin-bottom: 6px;">
+      <span class="panel-label">Scenarios &amp; Hazards</span>
+      <div class="header-actions">
+        <span class="hazard-count-badge" id="hazard-count-badge">0</span>
+        <button class="panel-collapse-btn" data-collapse="incidents" title="Collapse/expand panel">−</button>
+      </div>
+    </div>
+    <div class="panel-body">
+      <div class="incidents-sub-label">Click Road to Place</div>
+      <div class="incidents-tool-grid">
+        <button class="btn secondary sm" data-hazard-tool="barrier" title="Click a road lane to place a construction roadblock">Barrier</button>
+        <button class="btn secondary sm" data-hazard-tool="stalled" title="Click a road lane to place a stalled hazard car">Stalled</button>
+        <button class="btn secondary sm" data-hazard-tool="cone" title="Click a road lane to place a cone zone">Cones</button>
+        <button class="btn alert-btn sm" data-hazard-tool="jaywalk" title="Click any road to launch a mid-block jaywalking pedestrian">Jaywalk</button>
+        <button class="btn secondary sm" data-hazard-tool="remove" title="Click an existing hazard to remove it">Remove</button>
+      </div>
+      <div class="incidents-sub-label" style="margin-top: 7px;">AV Scenario Presets</div>
+      <div class="incidents-scenario-row">
+        <button class="btn secondary sm" data-scenario="workzone" title="Construction roadblocks across key corridors">Work Zone</button>
+        <button class="btn secondary sm" data-scenario="storm" title="Rain storm with ambulances, roadblocks, and heatmap">Storm</button>
+        <button class="btn secondary sm" data-scenario="rush" title="Night rush hour traffic with active detour">Rush</button>
+        <button class="btn alert-btn sm" data-scenario="jaywalk" title="Emergency scenario: simultaneous mid-block jaywalking surge with ambulance response">Jaywalk Alert</button>
+        <button class="btn secondary sm" data-scenario="clear" title="Clear all roadblocks, hazards, and active jaywalkers">Clear</button>
+      </div>
+      <div class="incidents-sub-label" style="margin-top: 7px;">Live Event Feed</div>
+      <div class="incidents-feed" id="incidents-feed">
+        <div class="incident-empty">No active incidents.</div>
+      </div>
+    </div>
   </div>
 
   <!-- Top-right Camera Controls -->
   <div class="hud-panel top-right">
     <div class="panel-header">
       <span class="panel-label">Camera Perspective</span>
-      <span class="key-hint">Press C</span>
+      <div class="header-actions">
+        <button class="btn secondary xs" id="btn-zen-mode" title="Hide HUD for clean cinematic view (Z)">Zen (Z)</button>
+        <span class="key-hint">Press C</span>
+      </div>
     </div>
     <div class="btn-group">
       <button class="btn active" data-cam="orbit" title="Free orbit view">Orbit</button>
       <button class="btn" data-cam="chase" title="Follow vehicle">Chase</button>
       <button class="btn" data-cam="cockpit" title="Driver cockpit / hood view">Cockpit</button>
+      <button class="btn" data-cam="dashcam" title="Forward-Facing Dashboard Camera with OSD">Dashcam</button>
       <button class="btn" data-cam="top" title="Drone top-down view">Drone</button>
       <button class="btn" data-cam="cctv" title="Intersection CCTV">CCTV</button>
     </div>
@@ -74,14 +120,18 @@
   </div>
 
   <!-- Right Side: Selected Vehicle Telemetry / Inspector -->
-  <div class="hud-panel right-inspector">
+  <div class="hud-panel right-inspector collapsible-panel" data-panel="inspector">
     <div class="inspector-header">
       <div>
         <div class="inspector-title" id="telem-car-title">#1 Cyber Robotaxi</div>
         <div class="inspector-subtitle">Active Autonomous Telemetry</div>
       </div>
-      <span class="badge-pill pill-auto" id="telem-badge">AUTONOMOUS</span>
+      <div class="header-actions">
+        <span class="badge-pill pill-auto" id="telem-badge">AUTONOMOUS</span>
+        <button class="panel-collapse-btn" data-collapse="inspector" title="Collapse/expand panel">−</button>
+      </div>
     </div>
+    <div class="panel-body">
 
     <!-- Speedometer -->
     <div class="speedo-box">
@@ -124,21 +174,181 @@
       <span class="metric-label">Autopilot Status</span>
       <div class="telem-state-badge" id="telem-state">CRUISING</div>
     </div>
+    </div>
   </div>
 
-  <!-- Bottom-Right Live City Radar Mini-Map -->
-  <div class="hud-panel bottom-right-radar">
+  <!-- Bottom-Right Live City Radar Mini-Map with Traffic Density Heatmap -->
+  <div class="hud-panel bottom-right-radar collapsible-panel" data-panel="radar">
     <div class="radar-header">
       <span class="radar-title">City Radar</span>
-      <span class="radar-hint">Click to jump</span>
+      <div class="header-actions">
+        <button class="btn-heatmap-toggle" id="btn-toggle-heatmap" title="Toggle Real-Time Traffic Density Heatmap">🔥 Heatmap</button>
+        <button class="panel-collapse-btn" data-collapse="radar" title="Collapse/expand panel">−</button>
+      </div>
     </div>
-    <canvas id="minimap-canvas" width="160" height="160"></canvas>
+    <div class="panel-body">
+      <canvas id="minimap-canvas" width="176" height="176"></canvas>
+    </div>
+  </div>
+
+  <!-- Hazard Placement Mode Banner -->
+  <div class="placement-banner" id="placement-banner" style="display: none;">
+    <span class="pulse-indicator"></span>
+    <span id="placement-banner-text">Click any road lane to place barrier</span>
+    <button class="placement-done-btn" id="btn-placement-done">Done (Esc)</button>
   </div>
 
   <!-- Manual Drive Active Banner (shown when in manual drive) -->
   <div class="manual-help-banner" id="manual-help-badge" style="display: none;">
     <span class="pulse-indicator"></span>
     <span>MANUAL DRIVE: <strong>W/S</strong>: Throttle/Brake · <strong>A/D</strong>: Steer · <strong>Space</strong>: Handbrake · <strong>H</strong>: Honk Horn</span>
+  </div>
+
+  <!-- Driver Cockpit / First-Person POV Interior & AR Windshield Overlay -->
+  <div class="cockpit-osd" id="cockpit-osd" style="display: none;">
+    <!-- Subtle A-pillar / roofline vignette -->
+    <div class="cockpit-pillars"></div>
+
+    <!-- AR Windshield Projection: Lane-Assist Chevrons & Lead Vehicle Info -->
+    <div class="cockpit-ar-zone">
+      <div class="cockpit-ar-readout">
+        <div class="cockpit-ar-speed">
+          <span id="cockpit-ar-speed-val">0</span>
+          <span class="cockpit-ar-unit">KM/H</span>
+        </div>
+        <div class="cockpit-ar-meta">
+          <span class="cockpit-ar-mode" id="cockpit-ar-mode">AP ENGAGED</span>
+          <span class="cockpit-ar-dist" id="cockpit-ar-dist">CLEAR</span>
+        </div>
+      </div>
+
+      <svg class="cockpit-lane-svg" viewBox="0 0 420 140" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <path d="M90 135 L175 18" stroke="var(--hud-accent)" stroke-width="3" stroke-linecap="round" opacity="0.65" />
+        <path d="M330 135 L245 18" stroke="var(--hud-accent)" stroke-width="3" stroke-linecap="round" opacity="0.65" />
+        <path d="M180 42 L210 26 L240 42" stroke="var(--hud-accent)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.5" />
+        <path d="M164 74 L210 52 L256 74" stroke="var(--hud-accent)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity="0.72" />
+        <path d="M144 110 L210 82 L276 110" stroke="var(--hud-accent)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.88" />
+      </svg>
+    </div>
+
+    <!-- Minimalist EV Dashboard Bezel & Rotating Steering Yoke -->
+    <div class="cockpit-dash">
+      <div class="cockpit-dash-strip">
+        <div class="cockpit-dash-left">
+          <span class="cockpit-dash-label">DRIVE</span>
+          <span class="cockpit-dash-val" id="cockpit-gear">D</span>
+        </div>
+        <div class="cockpit-dash-center">
+          <span class="cockpit-dash-state" id="cockpit-state-text">CRUISING</span>
+        </div>
+        <div class="cockpit-dash-right">
+          <span class="cockpit-dash-label">STEER</span>
+          <span class="cockpit-dash-val" id="cockpit-steer-val">0°</span>
+        </div>
+      </div>
+
+      <div class="cockpit-yoke-wrap">
+        <svg id="cockpit-yoke-svg" class="cockpit-yoke-svg" viewBox="0 0 320 150" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <!-- Left & Right ergonomic yoke grips -->
+          <path d="M22 108 L18 52 C18 38 30 30 44 34 L62 40 C68 42 70 48 68 56 L62 96" stroke="#1e293b" stroke-width="20" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M298 108 L302 52 C302 38 290 30 276 34 L258 40 C252 42 250 48 252 56 L258 96" stroke="#1e293b" stroke-width="20" stroke-linecap="round" stroke-linejoin="round" />
+          <!-- Bottom yoke rim -->
+          <path d="M28 112 C95 138 225 138 292 112" stroke="#0f172a" stroke-width="22" stroke-linecap="round" />
+          <path d="M36 112 C98 134 222 134 284 112" stroke="#334155" stroke-width="4" stroke-linecap="round" />
+          <!-- Inner spokes & airbag hub -->
+          <path d="M62 84 L124 84" stroke="#1e293b" stroke-width="18" stroke-linecap="round" />
+          <path d="M258 84 L196 84" stroke="#1e293b" stroke-width="18" stroke-linecap="round" />
+          <rect x="122" y="54" width="76" height="58" rx="18" fill="#0f172a" stroke="#334155" stroke-width="3" />
+          <!-- Glowing center indicator -->
+          <line x1="160" y1="68" x2="160" y2="96" stroke="var(--hud-accent)" stroke-width="3" stroke-linecap="round" opacity="0.9" />
+          <circle cx="88" cy="84" r="5" fill="var(--hud-accent)" opacity="0.7" />
+          <circle cx="232" cy="84" r="5" fill="var(--hud-accent)" opacity="0.7" />
+        </svg>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live Traffic Operations Analytics Panel (shown when Heatmap is active) -->
+  <div class="hud-panel heatmap-panel" id="heatmap-panel" style="display: none;">
+    <div class="heatmap-panel-header">
+      <span class="heatmap-panel-title">Traffic Operations</span>
+      <span class="heatmap-live-pill">LIVE</span>
+    </div>
+    <div class="heatmap-congestion-row">
+      <span class="heatmap-label">City Congestion</span>
+      <span class="heatmap-congestion-val" id="heatmap-congestion-val">0%</span>
+    </div>
+    <div class="heatmap-bar-track">
+      <div class="heatmap-bar-fill" id="heatmap-bar-fill" style="width: 0%;"></div>
+    </div>
+    <div class="heatmap-sub-label">Busiest Thoroughfares</div>
+    <div class="heatmap-corridors" id="heatmap-corridors"></div>
+    <div class="heatmap-hotspot-box">
+      <span class="heatmap-label">Busiest Intersection</span>
+      <span class="heatmap-hotspot-name" id="heatmap-busiest-name">Central Metro Boulevard</span>
+      <span class="heatmap-hotspot-count" id="heatmap-busiest-count">0 active vehicles</span>
+    </div>
+  </div>
+
+  <!-- Forward-Facing Dashboard Camera (Dashcam OSD Overlay) -->
+  <div class="dashcam-osd" id="dashcam-osd" style="display: none;">
+    <div class="dashcam-dot-matrix"></div>
+    <div class="dashcam-vignette"></div>
+    <div class="dashcam-hood-lip"></div>
+
+    <!-- Dashcam Top HUD Header -->
+    <div class="dashcam-top-bar">
+      <div class="dashcam-rec-group">
+        <span class="dashcam-rec-dot"></span>
+        <span class="dashcam-rec-text">REC</span>
+        <span class="dashcam-timer" id="dashcam-timer">00:00:00</span>
+      </div>
+      <div class="dashcam-cam-meta">
+        <span class="dashcam-pill">4K 60FPS UHD</span>
+        <span class="dashcam-pill">HEVC/H.265</span>
+        <span class="dashcam-pill">AUDIO ON</span>
+        <span class="dashcam-pill">SD: 128GB [94%]</span>
+      </div>
+      <div class="dashcam-timestamp" id="dashcam-timestamp">2026-12-22 20:26:00.000</div>
+    </div>
+
+    <!-- Optical Center Crosshair & Pitch Guides -->
+    <div class="dashcam-crosshair">
+      <div class="crosshair-h"></div>
+      <div class="crosshair-v"></div>
+      <div class="dashcam-pitch-guide">
+        <span>+5°</span>
+        <span class="pitch-horizon">━━━ 0° ━━━</span>
+        <span>-5°</span>
+      </div>
+    </div>
+
+    <!-- Dashcam Bottom Telemetry Overlay -->
+    <div class="dashcam-bottom-bar">
+      <div class="dashcam-telemetry-col">
+        <div class="dashcam-gps-row" id="dashcam-gps">LAT: 37°46'29.4"N · LON: 122°24'08.2"W · ALT: 18.2m</div>
+        <div class="dashcam-street-row" id="dashcam-street">CENTRAL METRO BOULEVARD @ QUANTUM PARKWAY</div>
+        <div class="dashcam-gforce-row" id="dashcam-gforce">G-FORCE: +0.02X  +0.00Y  +1.00Z · HDG: 090° [E]</div>
+      </div>
+      <div class="dashcam-telemetry-right">
+        <div class="dashcam-speed-box">
+          <span class="dashcam-speed-num" id="dashcam-speed">0</span>
+          <span class="dashcam-speed-unit">KM/H</span>
+          <span class="dashcam-mph-sub" id="dashcam-mph">0 MPH</span>
+        </div>
+        <div class="dashcam-vehicle-tag" id="dashcam-veh-tag">UNIT #01 [CYBER-AV-101]</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dashcam Replay Scrubber Bar (shown during Replay or Dashcam mode) -->
+  <div class="hud-panel replay-bar" id="replay-bar" style="display: none;">
+    <span class="replay-badge" id="replay-badge">BUFFER</span>
+    <button class="btn secondary xs" id="btn-replay-play" title="Play or pause replay">Play</button>
+    <input type="range" id="replay-scrubber" min="0" max="0" step="1" value="0" />
+    <span class="replay-time" id="replay-time">LIVE</span>
+    <button class="btn secondary xs" id="btn-replay-exit" title="Return to live simulation">Live</button>
+    <button class="btn xs" id="btn-replay-export" title="Download high-res dashcam PNG with OSD telemetry">Export PNG</button>
   </div>
 
   <!-- Bottom Control Bar -->
@@ -170,6 +380,7 @@
         <button class="btn secondary" id="btn-radar" title="Toggle Front Radar Frustum">Radar</button>
         <button class="btn secondary" id="btn-path" title="Toggle Trajectory Path">Path</button>
         <button class="btn secondary" id="btn-ring" title="Toggle Ground Ring">Ring</button>
+        <button class="btn secondary" id="btn-bar-heatmap" title="Toggle Real-Time Traffic Density Heatmap">🔥 Heatmap</button>
       </div>
     </div>
 
@@ -186,15 +397,17 @@
 
     <div class="divider"></div>
 
-    <!-- Audio & Pause -->
+    <!-- Audio, Replay, Snapshot & Pause -->
     <div class="control-item">
+      <button class="btn secondary sm" id="btn-replay-toggle" title="Open 15-second dashcam replay buffer">Replay</button>
+      <button class="btn secondary sm" id="btn-snapshot" title="Export dashcam PNG screenshot with OSD">Snapshot</button>
       <button class="btn secondary sm" id="btn-audio" title="Toggle Web Audio engine sounds">Audio: Off</button>
       <button class="btn secondary sm" id="btn-pause" title="Pause simulation">Pause</button>
     </div>
   </div>
 
   <div class="hint">
-    <span>🖱️ Drag to orbit · Scroll to zoom · Click car to follow · Click traffic light to toggle phase · Keys: <strong>Tab</strong> cycle, <strong>C</strong> camera, <strong>N</strong> weather</span>
+    <span>Drag to orbit · Scroll to zoom · Click car to follow · Click traffic light to toggle · Keys: <strong>Tab</strong> car, <strong>C</strong> camera, <strong>N</strong> weather, <strong>Z</strong> Zen mode</span>
   </div>
 
   <script type="module" src="/src/main.js"></script>

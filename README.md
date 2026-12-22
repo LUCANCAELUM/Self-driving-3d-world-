@@ -9,8 +9,8 @@ An interactive 3D procedural smart city simulation built with **Three.js** and *
 ### 1. Bright Day Mode
 ![Autonomous City — Bright Day Mode](public/images/city_day_mode.jpg)
 
-* **Lighting & Atmosphere**: High-altitude directional sunlight (`0xfff8eb` at 1.55 intensity) with soft hemisphere sky ambient fill and procedural skybox.
-* **City Environment**: Crisp visibility over the 5×5 procedural road grid, showing continuous double yellow center lines, white dashed lane dividers, stop lines, pedestrian crosswalks, urban park with animated tiered fountain, and reflective glass skyscrapers.
+* **Lighting & Atmosphere**: High-altitude directional sunlight (`0xfff8eb` at 1.55 intensity) with soft hemisphere sky ambient fill, procedural shader sky gradient dome with sun disc glow, and `RoomEnvironment` PBR reflections.
+* **City Environment**: Crisp visibility over the 5×5 procedural road grid with grain-textured asphalt, double yellow center lines, white dashed lane dividers, lane arrows, stop lines, zebra crosswalks, Central Park with stone cross paths, benches, and animated tiered fountain, eco-terrace ledges on high-rise towers, and an elevated futuristic monorail.
 * **Traffic Dynamics**: Full autonomous vehicle fleet (sedans, Waymo-style robotaxis, electric pod shuttles, and first-responder ambulances) navigating through intersections.
 
 ---
@@ -18,51 +18,69 @@ An interactive 3D procedural smart city simulation built with **Three.js** and *
 ### 2. Golden Sunset Mode
 ![Autonomous City — Golden Sunset Mode](public/images/city_sunset_mode.jpg)
 
-* **Lighting & Atmosphere**: Warm low-angle golden sun (`0xf97316` at 1.2 intensity) casting elongated volumetric shadows across avenue asphalt. Sky transitions into a deep violet-to-amber gradient.
-* **Visual Highlights**: Running lights, early headlight engagement, reflective windows tinted with warm bronze reflections, and glowing brake lights during intersection deceleration.
+* **Lighting & Atmosphere**: Warm low-angle golden sun (`0xf97316` at 1.2 intensity) casting elongated shadows across avenue asphalt while the sky dome shifts into a deep violet-to-amber sunset gradient.
+* **Visual Highlights**: Active streetlight glow pools, early vehicle headlight beams, warm bronze-tinted building windows, and glowing brake light reflections during intersection deceleration.
 
 ---
 
 ### 3. Cyberpunk Night Mode
 ![Autonomous City — Cyberpunk Night Mode](public/images/city_night_mode.jpg)
 
-* **Lighting & Atmosphere**: Deep midnight navy atmosphere (`0x070c18`) illuminated by procedural building window maps with varied warm and cyan office lighting.
-* **City Illumination**: Commercial storefront neon signs (*Cyber Motors*, *Quantum AI*, *Neo Mobility*), warm lamppost point lights casting illumination pools on the streets, glowing traffic light bulbs (Red, Amber, Green), and spinning cyan rooftop LiDAR sensors on autonomous cars.
+* **Lighting & Atmosphere**: Deep midnight navy atmosphere (`0x070c18`) beneath twinkling procedural star points, lit by emissive building window facades and illuminated rooftop neon crowns.
+* **City Illumination**: Horizontal storefront signs and vertical skyscraper cyberpunk billboards, warm additive lamppost ground pools, animated glowing monorail carriages, crisp headlight beam pools, red brake light glow, traffic signal bulbs, and spinning cyan rooftop LiDAR sensors.
 
 ---
 
 ### 4. Rain & Wet Asphalt Mode
 ![Autonomous City — Rain & Wet Asphalt Mode](public/images/city_rain_mode.jpg)
 
-* **Weather Effects**: Overcast stormy atmosphere with 1,800 animated rain drop particles falling across the city volume.
-* **Road Shader Dynamics**: Road asphalt roughness drops to `0.28` and metalness increases to `0.35`, producing specular wet road reflections of headlights, brake lights, and neon storefront signs.
-* **Pedestrian Behavior**: Pedestrians walk cautiously across crosswalks, with vehicles adapting their following distance for wet stopping conditions.
+* **Weather Effects**: Overcast stormy sky dome with 1,100 animated diagonal falling rain streak lines (`LineSegments`) sweeping across the city volume.
+* **Wet Road Shaders**: Road asphalt switches to a procedural puddle roughness map (`roughness: 0.22`, `metalness: 0.45`), producing wet specular glints from headlights, brake lights, and neon signs.
+* **Pedestrian Umbrellas**: Pedestrians automatically deploy colorful 3D umbrellas in Rain mode while obeying crosswalk signals and reacting to approaching vehicles.
 
 ---
 
 ### 5. Driver Cockpit / First-Person POV
 ![Driver Cockpit View](public/images/cockpit_drive_view.jpg)
 
-* **First-Person Immersion**: Camera mounts to the vehicle hood/windshield with forward-facing perspective aligned with travel vector.
-* **Cockpit Telemetry**: Digital speedometer readout in km/h and mph, throttle and brake application bars, steering angle dial, and front obstacle radar distance.
-* **Manual Override**: Press **Drive Car (WASD)** to take manual steering, throttle, and braking control of the vehicle with on-screen pedals and keyboard controls.
+* **First-Person Immersion**: Interior/hood perspective aligned with the travel vector featuring subtle A-pillar framing, a minimalist EV dashboard bezel, and a live **steering yoke** that rotates in real time with vehicle steering angle.
+* **AR Windshield Overlay**: Projected lane-assist guide chevrons, speed readout, lead-vehicle obstacle distance, drive gear (`P`/`D`/`R`), and autopilot status badge.
+* **Manual Override**: Press **Drive Car (WASD)** to take manual steering, throttle, and braking control with Autonomous Emergency Braking (AEB) assist.
 
 ---
 
-### 6. 360° LiDAR & Radar Perception Telemetry
+### 6. Forward-Facing Dashcam OSD View
+![Forward-Facing Dashcam OSD View](public/images/dashcam_osd_view.jpg)
+
+* **Windshield Camera Mount**: High-mounted interior camera perspective framed with a subtle top dot-matrix windshield tint band, edge vignette, and vehicle hood lip silhouette.
+* **Live Telemetry OSD**: Blinking `REC` indicator, elapsed recording timer, millisecond ISO timestamp, real-time GPS coordinates (`LAT`/`LON`/`ALT`), dynamic street/intersection name, G-force & compass heading, digital speed box (`km/h` & `mph`), and unit tag.
+
+---
+
+### 7. 360° LiDAR & Radar Perception Telemetry
 ![LiDAR & Radar Perception Visualization](public/images/lidar_sensor_view.jpg)
 
-* **360° LiDAR Ray Sweep**: 12 rotating dynamic laser lines continuously sweeping the perimeter, calculating distance to vehicles, obstacles, and curbs.
+* **360° LiDAR Sweep & Point Cloud**: 12 rotating laser ray lines, 2 concentric pulsing cyan scan rings, and a spinning 3D radial cyan **LiDAR point cloud** around the vehicle.
+* **Dynamic Wireframe Bounding Boxes**: Nearby detected vehicles and pedestrians are highlighted in real time with color-coded 3D wireframe bounding boxes (cyan, amber, or red by proximity).
 * **Forward Radar Frustum**: Color-coded detection cone:
   * 🟢 **Green**: Open clear lane ahead.
   * 🟡 **Amber**: Leading vehicle or pedestrian tracked within following distance.
   * 🔴 **Red**: Critical collision avoidance or red traffic light deceleration.
-* **Projected Path Ribbon**: Spline path projected onto the asphalt showing the car's upcoming lane trajectory and turning curve.
-* **Ground Range Ring**: Glowing holographic perimeter ring underneath the chassis.
+* **Curved Trajectory Path Ribbon**: Glowing additive ribbon mesh projected onto the asphalt that bends dynamically with steering angle.
+* **Ground Range Ring**: Holographic perimeter ring rotating underneath the chassis.
 
 ---
 
-### 7. HUD Customization Color Themes
+### 8. Real-Time Traffic Density Heatmap & Operations Panel
+![Real-Time Traffic Density Heatmap](public/images/traffic_heatmap_view.jpg)
+
+* **3D World Heatmap Overlay**: Toggle **Heatmap** to illuminate live congested thoroughfares and radial intersection hotspot discs directly on the 3D city roads (green → amber → red by vehicle density and queuing).
+* **2D City Radar Heatmap**: Synchronized mini-map overlay displaying real-time corridor load and pulsing intersection hotspots; click any intersection on the radar to jump the camera there.
+* **Live Traffic Operations Panel**: Tracks overall City Congestion %, ranks the top 3 Busiest Thoroughfares with live bars, and reports the Busiest Intersection and queued vehicle count.
+
+---
+
+### 9. HUD Customization Color Themes
 ![HUD Customization Color Themes](public/images/hud_theme_showcase.jpg)
 
 The HUD features a live **Theme Selector** in the top panel with instant styling transitions saved to `localStorage`:
@@ -111,19 +129,20 @@ Every intersection operates an automated signal cycle with real-world transition
 | Mode | Key | Description |
 | :--- | :---: | :--- |
 | **Orbit** | `C` | Free 3D orbital camera with smooth damping, scroll zoom, and right-click panning. |
-| **Chase** | `C` | Dynamic third-person trailing camera following the active vehicle with speed-responsive distance. |
-| **Cockpit** | `C` | First-person driver hood/cockpit perspective looking down the street. |
+| **Chase** | `C` | Dynamic third-person trailing camera following the active vehicle. |
+| **Cockpit** | `C` | First-person driver POV with rotating steering yoke and AR windshield lane chevrons. |
+| **Dashcam** | `C` | Forward-facing windshield camera with `REC` timestamp, GPS coordinates, street name, and G-force OSD. |
 | **Drone** | `C` | 90° straight top-down satellite view of the full 5×5 city grid. |
-| **CCTV** | `C` | Cycles through 4 fixed surveillance cameras positioned at major city intersections. |
+| **CCTV** | `C` | Fixed surveillance camera views at major city intersections. |
 
 ---
 
 ## Controls & Keyboard Shortcuts
 
 * `WASD` / `Arrow Keys`: Drive active vehicle in **Manual Mode**
-* `Space`: Handbrake (in Manual Mode) / Pause simulation
+* `Space`: Handbrake (in Manual Mode)
 * `Tab` / `Shift+Tab`: Cycle to next / previous vehicle
-* `C`: Cycle camera perspective (Orbit → Chase → Cockpit → Drone → CCTV)
+* `C`: Cycle camera perspective (Orbit → Chase → Cockpit → Dashcam → Drone → CCTV)
 * `L`: Toggle 360° LiDAR Scan Rays
 * `R`: Toggle Forward Radar Frustum Cone
 * `N`: Cycle weather & lighting presets (Day → Sunset → Night → Rain)
@@ -153,14 +172,15 @@ The simulation includes a zero-dependency Web Audio API synthesizer:
 ├── vite.config.js      # Vite bundler configuration (host 0.0.0.0, port 3000)
 ├── package.json        # Dependencies (Three.js, Lucide) and build scripts
 ├── src/
-│   ├── main.js         # Master loop, camera controllers, HUD telemetry, raycasting
-│   ├── world.js        # 5×5 procedural city, road network, traffic lights, weather
-│   ├── cars.js         # Autonomous AI driving, Ackermann steering, sensors, AEB
-│   ├── pedestrians.js  # Animated pedestrian agents, crosswalk checking, reactions
-│   ├── minimap.js      # 2D live radar canvas showing moving vehicles & lights
+│   ├── main.js         # Master loop, RoomEnvironment lighting, camera OSD, raycasting
+│   ├── world.js        # 5×5 city, sky dome, monorail, eco towers, neon signs, rain, 3D heatmap
+│   ├── cars.js         # Autonomous AI, headlight/brake pools, LiDAR point cloud, bounding boxes
+│   ├── pedestrians.js  # Animated pedestrian agents, crosswalk AI, rain umbrellas
+│   ├── traffic.js      # Street names, GPS conversion, TrafficDensityEngine analytics
+│   ├── minimap.js      # 2D live radar canvas with synchronized traffic heatmap
 │   └── audio.js        # Procedural Web Audio API sound synthesizer
 └── public/
-    └── images/         # High-resolution simulation showcase screenshots
+    └── images/         # Showcase screenshots for every mode and overlay
 ```
 
 ---

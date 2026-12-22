@@ -572,11 +572,11 @@ h1 {
   color: var(--hud-accent);
 }
 
-.state-avoiding-collision, .state-manual-aeb-triggered- {
-  background: rgba(239, 68, 68, 0.25);
+.state-avoiding-collision, .state-manual-aeb-triggered-, .state-emergency-brake--jaywalker-, .state-manual-aeb--jaywalker-- {
+  background: rgba(239, 68, 68, 0.28);
   border-color: #ef4444;
   color: #fca5a5;
-  animation: flash-warn 0.6s infinite alternate;
+  animation: flash-warn 0.55s infinite alternate;
 }
 
 @keyframes flash-warn {
@@ -700,6 +700,831 @@ input[type="range"] {
   z-index: 5;
 }
 
+/* Heatmap Toggle Button in Radar Header */
+.btn-heatmap-toggle {
+  appearance: none;
+  background: rgba(245, 158, 11, 0.18);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  color: #fbbf24;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-heatmap-toggle:hover {
+  background: rgba(245, 158, 11, 0.35);
+}
+
+.btn-heatmap-toggle.active {
+  background: #f59e0b;
+  border-color: #fbbf24;
+  color: #181102;
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.55);
+}
+
+/* Forward-Facing Dashboard Camera View (Dashcam OSD Overlay) */
+.dashcam-osd {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 12;
+  font-family: ui-monospace, "SF Mono", "Menlo", monospace;
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.dashcam-vignette {
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 100px rgba(0, 0, 0, 0.65), inset 0 60px 80px rgba(0, 0, 0, 0.7), inset 0 -60px 80px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+}
+
+.dashcam-top-bar {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 18px 24px;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9), 0 0 8px rgba(0, 0, 0, 0.8);
+}
+
+.dashcam-rec-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dashcam-rec-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ef4444;
+  box-shadow: 0 0 12px #ef4444, 0 0 20px #ef4444;
+  animation: dashcam-rec-blink 1s infinite alternate ease-in-out;
+}
+
+@keyframes dashcam-rec-blink {
+  0% { opacity: 0.2; transform: scale(0.85); }
+  100% { opacity: 1; transform: scale(1.1); }
+}
+
+.dashcam-rec-text {
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #ef4444;
+}
+
+.dashcam-timer {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f1f5f9;
+}
+
+.dashcam-cam-meta {
+  display: flex;
+  gap: 8px;
+}
+
+.dashcam-pill {
+  font-size: 10px;
+  font-weight: 700;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  padding: 2px 7px;
+  border-radius: 3px;
+  letter-spacing: 0.04em;
+  color: #f8fafc;
+}
+
+.dashcam-timestamp {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #fef08a;
+}
+
+/* Center Reticle / Optical Pitch Horizon */
+.dashcam-crosshair {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 120px;
+  height: 120px;
+  pointer-events: none;
+  opacity: 0.45;
+}
+
+.crosshair-h {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 100%;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.6);
+}
+
+.crosshair-v {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 1px;
+  height: 100%;
+  background: rgba(255, 255, 255, 0.6);
+}
+
+.dashcam-pitch-guide {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  font-size: 8px;
+  color: rgba(255, 255, 255, 0.7);
+  letter-spacing: 0.05em;
+}
+
+.pitch-horizon {
+  font-weight: 700;
+  color: #38bdf8;
+}
+
+/* Dashcam Bottom Telemetry Overlay */
+.dashcam-bottom-bar {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  padding: 16px 24px;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9), 0 0 8px rgba(0, 0, 0, 0.8);
+}
+
+.dashcam-telemetry-col {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.dashcam-gps-row {
+  font-size: 12px;
+  font-weight: 700;
+  color: #38bdf8;
+  letter-spacing: 0.04em;
+}
+
+.dashcam-street-row {
+  font-size: 13px;
+  font-weight: 800;
+  color: #ffffff;
+  letter-spacing: 0.02em;
+}
+
+.dashcam-gforce-row {
+  font-size: 10.5px;
+  color: #cbd5e1;
+  letter-spacing: 0.03em;
+}
+
+.dashcam-telemetry-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.dashcam-speed-box {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  background: rgba(0, 0, 0, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  padding: 4px 12px;
+  border-radius: 6px;
+}
+
+.dashcam-speed-num {
+  font-size: 32px;
+  font-weight: 800;
+  color: #4ade80;
+  line-height: 1;
+}
+
+.dashcam-speed-unit {
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.dashcam-mph-sub {
+  font-size: 11px;
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.dashcam-vehicle-tag {
+  font-size: 10px;
+  font-weight: 700;
+  color: #fef08a;
+  letter-spacing: 0.06em;
+}
+
+/* Dashcam Windshield Top Dot-Matrix Band & Vehicle Hood Lip */
+.dashcam-dot-matrix {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 44px;
+  background-image: radial-gradient(rgba(15, 23, 42, 0.72) 1.5px, transparent 1.6px);
+  background-size: 7px 7px;
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.85), transparent);
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.85), transparent);
+  pointer-events: none;
+}
+
+.dashcam-hood-lip {
+  position: absolute;
+  bottom: 0;
+  left: 12%;
+  right: 12%;
+  height: 46px;
+  background: linear-gradient(to top, rgba(10, 14, 24, 0.92), rgba(30, 41, 59, 0.35) 60%, transparent);
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+  pointer-events: none;
+}
+
+/* Driver Cockpit / First-Person POV Interior & AR Windshield Overlay */
+.cockpit-osd {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.cockpit-pillars {
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 60px 0 90px rgba(4, 7, 14, 0.78), inset -60px 0 90px rgba(4, 7, 14, 0.78), inset 0 40px 70px rgba(4, 7, 14, 0.55);
+  pointer-events: none;
+}
+
+.cockpit-ar-zone {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-bottom: -14px;
+  z-index: 2;
+}
+
+.cockpit-ar-readout {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 5px 14px;
+  border-radius: 8px;
+  background: rgba(8, 15, 28, 0.52);
+  border: 1px solid var(--hud-border);
+  box-shadow: 0 0 18px var(--hud-accent-glow);
+  margin-bottom: 6px;
+}
+
+.cockpit-ar-speed {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-family: ui-monospace, "SF Mono", monospace;
+  font-size: 26px;
+  font-weight: 800;
+  color: var(--hud-speedo-color);
+  line-height: 1;
+}
+
+.cockpit-ar-unit {
+  font-size: 10px;
+  color: var(--hud-text-secondary);
+}
+
+.cockpit-ar-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-family: ui-monospace, "SF Mono", monospace;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.cockpit-ar-mode {
+  color: var(--hud-accent);
+  letter-spacing: 0.05em;
+}
+
+.cockpit-ar-dist {
+  color: var(--hud-text-primary);
+}
+
+.cockpit-lane-svg {
+  width: min(420px, 60vw);
+  height: 120px;
+  filter: drop-shadow(0 0 8px var(--hud-accent-glow));
+}
+
+.cockpit-dash {
+  position: relative;
+  width: min(680px, 84vw);
+  background: linear-gradient(to top, rgba(9, 13, 22, 0.96), rgba(15, 23, 42, 0.88) 72%, rgba(30, 41, 59, 0.4));
+  border-top: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 36px 36px 0 0;
+  padding: 12px 28px 0;
+  margin-bottom: 56px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.6);
+}
+
+.cockpit-dash-strip {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: ui-monospace, "SF Mono", monospace;
+  font-size: 10.5px;
+  color: var(--hud-text-secondary);
+  margin-bottom: 2px;
+}
+
+.cockpit-dash-left,
+.cockpit-dash-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cockpit-dash-label {
+  font-size: 9px;
+  opacity: 0.7;
+}
+
+.cockpit-dash-val {
+  color: var(--hud-text-primary);
+  font-weight: 800;
+  font-size: 12px;
+}
+
+.cockpit-dash-state {
+  color: var(--hud-accent);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.cockpit-yoke-wrap {
+  width: 280px;
+  height: 112px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.cockpit-yoke-svg {
+  width: 268px;
+  height: 126px;
+  transform-origin: 50% 62%;
+  transition: transform 0.09s linear;
+  margin-bottom: -14px;
+}
+
+/* Live Traffic Operations Analytics Panel (Heatmap Mode) */
+.heatmap-panel {
+  bottom: 82px;
+  left: 14px;
+  width: 248px;
+  padding: 10px 12px;
+}
+
+.heatmap-panel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--hud-border);
+}
+
+.heatmap-panel-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--hud-text-primary);
+}
+
+.heatmap-live-pill {
+  font-size: 9px;
+  font-weight: 800;
+  color: #1c1404;
+  background: #f59e0b;
+  padding: 1px 6px;
+  border-radius: 4px;
+  letter-spacing: 0.05em;
+}
+
+.heatmap-congestion-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 4px;
+}
+
+.heatmap-label {
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--hud-text-secondary);
+}
+
+.heatmap-congestion-val {
+  font-family: ui-monospace, "SF Mono", monospace;
+  font-size: 18px;
+  font-weight: 800;
+  color: #fbbf24;
+}
+
+.heatmap-bar-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 4px;
+  background: rgba(30, 41, 59, 0.85);
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+
+.heatmap-bar-fill {
+  height: 100%;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #22c55e, #f59e0b, #ef4444);
+  transition: width 0.2s ease;
+}
+
+.heatmap-sub-label {
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--hud-text-secondary);
+  margin-bottom: 4px;
+}
+
+.heatmap-corridors {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.heatmap-corridor-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.heatmap-corridor-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--hud-text-primary);
+}
+
+.heatmap-corridor-track {
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(30, 41, 59, 0.85);
+  overflow: hidden;
+}
+
+.heatmap-corridor-fill {
+  height: 100%;
+  border-radius: 2px;
+}
+
+.heatmap-hotspot-box {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background: var(--hud-card-bg);
+  border: 1px solid var(--hud-card-border);
+  border-radius: 7px;
+  padding: 6px 8px;
+}
+
+.heatmap-hotspot-name {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--hud-text-primary);
+}
+
+.heatmap-hotspot-count {
+  font-size: 9.5px;
+  color: #fbbf24;
+  font-family: ui-monospace, "SF Mono", monospace;
+}
+
+/* Collapsible Panels & Header Actions */
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.panel-collapse-btn {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  border: 1px solid var(--hud-border);
+  background: rgba(30, 41, 59, 0.6);
+  color: var(--hud-text-secondary);
+  font-size: 13px;
+  line-height: 1;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s ease;
+  margin-left: auto;
+}
+
+.panel-collapse-btn:hover {
+  border-color: var(--hud-accent);
+  color: var(--hud-text-primary);
+  background: var(--hud-accent-bg);
+}
+
+.collapsible-panel.collapsed .panel-body {
+  display: none;
+}
+
+.collapsible-panel.collapsed .inspector-header,
+.collapsible-panel.collapsed .radar-header {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.btn.xs {
+  padding: 2px 7px;
+  font-size: 10px;
+  border-radius: 5px;
+}
+
+/* Zen Mode: hide all chrome except floating exit pill */
+body.zen-mode .hud-panel,
+body.zen-mode .hint,
+body.zen-mode .manual-help-banner,
+body.zen-mode .placement-banner {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transform: translateY(-6px);
+}
+
+body.zen-mode .bottom-bar,
+body.zen-mode .replay-bar {
+  transform: translateX(-50%) translateY(10px);
+}
+
+.zen-exit-pill {
+  position: fixed;
+  top: 14px;
+  right: 14px;
+  z-index: 40;
+  appearance: none;
+  background: rgba(11, 18, 33, 0.72);
+  border: 1px solid var(--hud-border);
+  color: var(--hud-text-primary);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 6px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+  transition: all 0.15s ease;
+}
+
+.zen-exit-pill:hover {
+  border-color: var(--hud-accent);
+  color: var(--hud-accent);
+}
+
+/* Toast Notification */
+.toast-banner {
+  position: fixed;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid var(--hud-accent);
+  color: var(--hud-text-primary);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 7px 14px;
+  border-radius: 8px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+
+/* Incidents & AV Scenarios Panel */
+.incidents-panel {
+  top: 158px;
+  left: 14px;
+  width: 248px;
+  padding: 10px 12px;
+}
+
+.hazard-count-badge {
+  font-family: ui-monospace, "SF Mono", monospace;
+  font-size: 10px;
+  font-weight: 800;
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.18);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+
+.incidents-sub-label {
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--hud-text-secondary);
+  margin-bottom: 4px;
+}
+
+.incidents-tool-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+
+.incidents-tool-grid .btn[data-hazard-tool="jaywalk"] {
+  grid-column: span 2;
+}
+
+.incidents-scenario-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+
+.incidents-scenario-row .btn[data-scenario="jaywalk"] {
+  grid-column: span 2;
+}
+
+.incidents-tool-grid .btn,
+.incidents-scenario-row .btn {
+  padding: 4px 5px;
+  font-size: 10px;
+  text-align: center;
+}
+
+.incidents-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 92px;
+  overflow-y: auto;
+  background: var(--hud-card-bg);
+  border: 1px solid var(--hud-card-border);
+  border-radius: 6px;
+  padding: 5px 7px;
+}
+
+.incident-item {
+  font-size: 9.5px;
+  line-height: 1.3;
+  color: var(--hud-text-primary);
+  display: flex;
+  gap: 5px;
+}
+
+.incident-time {
+  font-family: ui-monospace, "SF Mono", monospace;
+  color: var(--hud-text-muted);
+  flex-shrink: 0;
+}
+
+.incident-warn {
+  color: #fbbf24;
+}
+
+.incident-alert {
+  color: #fca5a5;
+  font-weight: 700;
+}
+
+.incident-clear {
+  color: #4ade80;
+}
+
+.incident-empty {
+  font-size: 9.5px;
+  color: var(--hud-text-muted);
+  font-style: italic;
+}
+
+/* Road Hazard Placement Banner */
+.placement-banner {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(249, 115, 22, 0.94);
+  color: #0f172a;
+  padding: 6px 12px 6px 14px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 700;
+  box-shadow: 0 4px 18px rgba(249, 115, 22, 0.45);
+  z-index: 25;
+}
+
+.placement-done-btn {
+  appearance: none;
+  border: none;
+  background: #0f172a;
+  color: #f8fafc;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+/* Dashcam Replay Buffer Bar */
+.replay-bar {
+  bottom: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  z-index: 15;
+}
+
+.replay-badge {
+  font-family: ui-monospace, "SF Mono", monospace;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(239, 68, 68, 0.22);
+  border: 1px solid rgba(239, 68, 68, 0.5);
+  color: #fca5a5;
+}
+
+.replay-badge.is-replay {
+  background: rgba(245, 158, 11, 0.25);
+  border-color: #f59e0b;
+  color: #fde68a;
+}
+
+#replay-scrubber {
+  width: 190px;
+  accent-color: #f59e0b;
+}
+
+.replay-time {
+  font-family: ui-monospace, "SF Mono", monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  min-width: 44px;
+  text-align: right;
+  color: var(--hud-text-primary);
+}
+
 /* Responsive adjustments */
 @media (max-width: 900px) {
   .right-inspector {
@@ -708,6 +1533,25 @@ input[type="range"] {
   .bottom-right-radar {
     display: none;
   }
+  .incidents-panel {
+    display: none;
+  }
+  .heatmap-panel {
+    display: none !important;
+  }
+  .cockpit-dash {
+    width: 96vw;
+    margin-bottom: 58px;
+    padding: 8px 14px 0;
+  }
+  .replay-bar {
+    width: calc(100vw - 24px);
+    bottom: 72px;
+  }
+  #replay-scrubber {
+    width: 90px;
+    flex: 1;
+  }
   .bottom-bar {
     width: calc(100vw - 20px);
     overflow-x: auto;
@@ -715,4 +1559,11 @@ input[type="range"] {
     padding: 6px 10px;
     bottom: 20px;
   }
+  .dashcam-top-bar, .dashcam-bottom-bar {
+    padding: 10px 14px;
+  }
+  .dashcam-cam-meta {
+    display: none;
+  }
 }
+

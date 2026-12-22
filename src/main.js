@@ -1,18 +1,42 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CityWorld, gridCoord, GRID_COUNT } from './world.js';
 import { AutonomousCar } from './cars.js';
 import { PedestrianSystem } from './pedestrians.js';
 import { MiniMap } from './minimap.js';
 import { sound } from './audio.js';
+import { TrafficDensityEngine, AVENUE_NAMES, STREET_NAMES, getGPSCoordinates, getStreetLocation } from './traffic.js';
+import { IncidentManager } from './incidents.js';
+import { ReplayBuffer, exportDashcamPNG } from './replay.js';
 
 const container = document.getElementById('canvas-container');
 
+// Detect software WebGL rasterizers so shadows/AA degrade gracefully without altering scene content
+function detectSoftwareGl() {
+  try {
+    const probe = document.createElement('canvas');
+    const gl = probe.getContext('webgl2') || probe.getContext('webgl');
+    if (!gl) return false;
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    if (!dbg) return false;
+    const unmasked = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
+    return /swiftshader|llvmpipe|software|mesa offscreen/i.test(unmasked);
+  } catch {
+    return false;
+  }
+}
+
+const isSoftwareGl = detectSoftwareGl();
+
 // Renderer setup with ACESFilmicToneMapping for rich visual fidelity
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({
+  antialias: !isSoftwareGl,
+  powerPreference: 'high-performance',
+});
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.shadowMap.enabled = true;
+renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = !isSoftwareGl;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
@@ -20,6 +44,13 @@ container.appendChild(renderer.domElement);
 
 // Scene & Sky Setup
 const scene = new THREE.Scene();
+
+// Procedural studio/city reflections for metallic vehicles, glass, and wet asphalt
+const pmremGenerator = new THREE.PMREMGenerator(renderer);
+const roomEnv = new RoomEnvironment();
+scene.environment = pmremGenerator.fromScene(roomEnv, 0.04).texture;
+roomEnv.dispose();
+pmremGenerator.dispose();
 const SKY_COLORS = {
   day: { bg: 0x87ceeb, fog: 0x87ceeb, density: 0.0035 },
   sunset: { bg: 0xfb923c, fog: 0x7c2d12, density: 0.0042 },
@@ -60,14 +91,57 @@ sunLight.shadow.bias = -0.0004;
 scene.add(sunLight);
 
 // Build City Environment & Systems
-const world = new CityWorld(scene);
+const maxAnisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
+const world = new CityWorld(scene, maxAnisotropy);
 const pedestrianSystem = new PedestrianSystem(scene, world);
+const trafficEngine = new TrafficDensityEngine(world);
+const replayBuffer = new ReplayBuffer(15, 0.25);
+
+const incidentsFeed = document.getElementById('incidents-feed');
+const hazardCountBadge = document.getElementById('hazard-count-badge');
+
+function renderIncidentFeed(events) {
+  if (!incidentsFeed) return;
+  incidentsFeed.replaceChildren();
+  if (!events || events.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'incident-empty';
+    empty.textContent = 'No active incidents.';
+    incidentsFeed.appendChild(empty);
+    return;
+  }
+  for (const ev of events) {
+    const row = document.createElement('div');
+    row.className = 'incident-item';
+    const timeEl = document.createElement('span');
+    timeEl.className = 'incident-time';
+    timeEl.textContent = ev.time;
+    const msgEl = document.createElement('span');
+    if (ev.severity === 'alert') msgEl.className = 'incident-alert';
+    else if (ev.severity === 'warn') msgEl.className = 'incident-warn';
+    else if (ev.severity === 'clear') msgEl.className = 'incident-clear';
+    msgEl.textContent = ev.message;
+    row.append(timeEl, msgEl);
+    incidentsFeed.appendChild(row);
+  }
+}
+
+function updateHazardBadge() {
+  if (!hazardCountBadge) return;
+  const count = incidentManager.hazards.length + pedestrianSystem.getJaywalkers().length;
+  hazardCountBadge.textContent = String(count);
+}
+
+const incidentManager = new IncidentManager(scene, world, (events) => {
+  renderIncidentFeed(events);
+  updateHazardBadge();
+});
 
 // Autonomous Fleet
 const cars = [];
 let nextCarId = 1;
 let followedIndex = 0;
-let cameraMode = 'orbit'; // 'orbit' | 'chase' | 'cockpit' | 'top' | 'cctv'
+let cameraMode = 'orbit'; // 'orbit' | 'chase' | 'cockpit' | 'dashcam' | 'top' | 'cctv'
 let cctvIndex = 0;
 let simSpeed = 1.0;
 let paused = false;
@@ -104,6 +178,118 @@ const btnDriveToggle = document.getElementById('btn-drive-toggle');
 const camButtons = document.querySelectorAll('[data-cam]');
 const weatherButtons = document.querySelectorAll('[data-weather]');
 const manualHelpBadge = document.getElementById('manual-help-badge');
+
+// Dashcam OSD Elements
+const dashcamOsd = document.getElementById('dashcam-osd');
+const dashcamTimer = document.getElementById('dashcam-timer');
+const dashcamTimestamp = document.getElementById('dashcam-timestamp');
+const dashcamGps = document.getElementById('dashcam-gps');
+const dashcamStreet = document.getElementById('dashcam-street');
+const dashcamGforce = document.getElementById('dashcam-gforce');
+const dashcamSpeed = document.getElementById('dashcam-speed');
+const dashcamMph = document.getElementById('dashcam-mph');
+const dashcamVehTag = document.getElementById('dashcam-veh-tag');
+
+// Cockpit Interior & AR Windshield OSD Elements
+const cockpitOsd = document.getElementById('cockpit-osd');
+const cockpitArSpeedVal = document.getElementById('cockpit-ar-speed-val');
+const cockpitArMode = document.getElementById('cockpit-ar-mode');
+const cockpitArDist = document.getElementById('cockpit-ar-dist');
+const cockpitGear = document.getElementById('cockpit-gear');
+const cockpitStateText = document.getElementById('cockpit-state-text');
+const cockpitSteerVal = document.getElementById('cockpit-steer-val');
+const cockpitYokeSvg = document.getElementById('cockpit-yoke-svg');
+
+// Traffic Operations Heatmap Analytics Elements
+const heatmapPanel = document.getElementById('heatmap-panel');
+const heatmapCongestionVal = document.getElementById('heatmap-congestion-val');
+const heatmapBarFill = document.getElementById('heatmap-bar-fill');
+const heatmapCorridors = document.getElementById('heatmap-corridors');
+const heatmapBusiestName = document.getElementById('heatmap-busiest-name');
+const heatmapBusiestCount = document.getElementById('heatmap-busiest-count');
+
+// Heatmap Toggle Buttons
+const btnToggleHeatmap = document.getElementById('btn-toggle-heatmap');
+const btnBarHeatmap = document.getElementById('btn-bar-heatmap');
+
+// Zen Mode, Collapsible Panels, Incidents & Replay DOM Elements
+const btnZenMode = document.getElementById('btn-zen-mode');
+const btnZenExit = document.getElementById('btn-zen-exit');
+const toastBanner = document.getElementById('toast-banner');
+const placementBanner = document.getElementById('placement-banner');
+const placementBannerText = document.getElementById('placement-banner-text');
+const btnPlacementDone = document.getElementById('btn-placement-done');
+const hazardToolButtons = document.querySelectorAll('[data-hazard-tool]');
+const scenarioButtons = document.querySelectorAll('[data-scenario]');
+
+const replayBar = document.getElementById('replay-bar');
+const replayBadge = document.getElementById('replay-badge');
+const btnReplayPlay = document.getElementById('btn-replay-play');
+const replayScrubber = document.getElementById('replay-scrubber');
+const replayTime = document.getElementById('replay-time');
+const btnReplayExit = document.getElementById('btn-replay-exit');
+const btnReplayExport = document.getElementById('btn-replay-export');
+const btnReplayToggle = document.getElementById('btn-replay-toggle');
+const btnSnapshot = document.getElementById('btn-snapshot');
+
+let toastTimer = null;
+function showToast(msg) {
+  if (!toastBanner) return;
+  toastBanner.textContent = msg;
+  toastBanner.style.display = 'block';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toastBanner.style.display = 'none';
+  }, 2200);
+}
+
+// Collapsible Panel Logic (persisted in localStorage)
+const COLLAPSE_KEY = 'autonomous-city-collapsed';
+let collapsedPanels = {};
+try {
+  collapsedPanels = JSON.parse(localStorage.getItem(COLLAPSE_KEY) || '{}') || {};
+} catch {
+  collapsedPanels = {};
+}
+
+function applyPanelCollapse(panelId, isCollapsed) {
+  const panel = document.querySelector(`.collapsible-panel[data-panel="${panelId}"]`);
+  const btn = document.querySelector(`.panel-collapse-btn[data-collapse="${panelId}"]`);
+  if (panel) panel.classList.toggle('collapsed', isCollapsed);
+  if (btn) btn.textContent = isCollapsed ? '+' : '−';
+}
+
+Object.entries(collapsedPanels).forEach(([id, state]) => applyPanelCollapse(id, Boolean(state)));
+document.querySelectorAll('.panel-collapse-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const id = btn.dataset.collapse;
+    const next = !collapsedPanels[id];
+    collapsedPanels[id] = next;
+    applyPanelCollapse(id, next);
+    try {
+      localStorage.setItem(COLLAPSE_KEY, JSON.stringify(collapsedPanels));
+    } catch {}
+    sound.playClick();
+  });
+});
+
+// Zen Mode Toggle
+function setZenMode(enabled) {
+  document.body.classList.toggle('zen-mode', enabled);
+  if (btnZenExit) btnZenExit.style.display = enabled ? 'inline-flex' : 'none';
+  if (enabled && incidentManager.placementMode) {
+    setHazardTool(null);
+  }
+}
+
+btnZenMode?.addEventListener('click', () => {
+  sound.playClick();
+  setZenMode(true);
+});
+btnZenExit?.addEventListener('click', () => {
+  sound.playClick();
+  setZenMode(false);
+});
 
 // HUD Color Theme Selector Logic
 const themePills = document.querySelectorAll('[data-theme]');
@@ -156,6 +342,11 @@ function spawnCar(modelType = null) {
   car.setSensorVis('radar', sensorState.radar);
   car.setSensorVis('path', sensorState.path);
   car.setSensorVis('ring', sensorState.ring);
+  car.setWeatherMode(currentWeather);
+  car.onHazardEvent = (msg, kind) => {
+    incidentManager.logEvent(msg, kind === 'jaywalk' ? 'alert' : 'warn');
+    if (kind === 'jaywalk') sound.playHorn();
+  };
   cars.push(car);
   updateFleetCounter();
 }
@@ -183,9 +374,19 @@ function setCameraMode(mode) {
   cameraMode = mode;
   camButtons.forEach((b) => b.classList.toggle('active', b.dataset.cam === mode));
 
-  const isFollowMode = mode === 'chase' || mode === 'cockpit';
+  const isFollowMode = mode === 'chase' || mode === 'cockpit' || mode === 'dashcam';
   if (btnNextCar) btnNextCar.style.display = isFollowMode ? 'inline-flex' : 'none';
   if (btnPrevCar) btnPrevCar.style.display = isFollowMode ? 'inline-flex' : 'none';
+
+  if (dashcamOsd) {
+    dashcamOsd.style.display = mode === 'dashcam' ? 'flex' : 'none';
+  }
+  if (cockpitOsd) {
+    cockpitOsd.style.display = mode === 'cockpit' ? 'flex' : 'none';
+  }
+  if (replayBar && !replayBuffer.active) {
+    replayBar.style.display = mode === 'dashcam' ? 'flex' : 'none';
+  }
 
   if (mode === 'top') {
     camera.position.set(0, 160, 0.1);
@@ -283,6 +484,8 @@ function setWeather(preset) {
   }
 
   world.setWeather(preset);
+  pedestrianSystem.setRainMode(preset === 'rain');
+  cars.forEach((c) => c.setWeatherMode(preset));
   sound.playClick();
 }
 
@@ -350,6 +553,19 @@ btnRing?.addEventListener('click', () => {
   btnRing.classList.toggle('active', on);
 });
 
+// Heatmap Toggle Logic
+function toggleHeatmapHandler() {
+  sound.playClick();
+  const on = minimap.toggleHeatmap();
+  world.setHeatmapVisible(on);
+  if (on) world.updateHeatmap(trafficEngine);
+  if (heatmapPanel) heatmapPanel.style.display = on ? 'block' : 'none';
+  btnToggleHeatmap?.classList.toggle('active', on);
+  btnBarHeatmap?.classList.toggle('active', on);
+}
+btnToggleHeatmap?.addEventListener('click', toggleHeatmapHandler);
+btnBarHeatmap?.addEventListener('click', toggleHeatmapHandler);
+
 // Audio Toggle
 const btnAudio = document.getElementById('btn-audio');
 btnAudio?.addEventListener('click', () => {
@@ -365,6 +581,183 @@ btnPause?.addEventListener('click', () => {
   btnPause.textContent = paused ? 'Resume' : 'Pause';
   btnPause.classList.toggle('active', paused);
   sound.playClick();
+});
+
+// Hazard Placement Tool Controls
+function setHazardTool(tool) {
+  const active = tool === null
+    ? (incidentManager.placementMode = null)
+    : incidentManager.setPlacementMode(tool);
+  if (tool === null && incidentManager.ghostMesh) {
+    incidentManager.ghostMesh.visible = false;
+  }
+  hazardToolButtons.forEach((b) => b.classList.toggle('active', b.dataset.hazardTool === active));
+  if (placementBanner) {
+    if (active) {
+      placementBanner.style.display = 'flex';
+      if (placementBannerText) {
+        placementBannerText.textContent = active === 'remove'
+          ? 'Click any road hazard to remove it'
+          : `Click any road lane to place ${active}`;
+      }
+    } else {
+      placementBanner.style.display = 'none';
+    }
+  }
+  renderer.domElement.style.cursor = active ? 'crosshair' : '';
+}
+
+hazardToolButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    sound.playClick();
+    setHazardTool(btn.dataset.hazardTool);
+  });
+});
+
+btnPlacementDone?.addEventListener('click', () => {
+  sound.playClick();
+  setHazardTool(null);
+});
+
+// Interactive AV Scenario Presets
+function applyScenario(id) {
+  sound.playClick();
+  if (id === 'clear') {
+    incidentManager.clearAll();
+    pedestrianSystem.clearJaywalkers();
+    updateHazardBadge();
+    showToast('All roadblocks and jaywalkers cleared');
+    return;
+  }
+
+  incidentManager.clearAll();
+  pedestrianSystem.clearJaywalkers();
+  if (id === 'workzone') {
+    setWeather('day');
+    incidentManager.placeHazard('barrier', gridCoord(1) + 12, gridCoord(2) + 2.5);
+    incidentManager.placeHazard('cone', gridCoord(2) + 2.5, gridCoord(1) + 10);
+    incidentManager.placeHazard('barrier', gridCoord(3) - 10, gridCoord(2) - 2.5);
+    incidentManager.logEvent('Scenario active: Work Zone Detours', 'warn');
+    showToast('Scenario: Work Zone (3 roadblocks)');
+  } else if (id === 'storm') {
+    setWeather('rain');
+    incidentManager.placeHazard('stalled', gridCoord(2) + 11, gridCoord(2) + 2.5);
+    incidentManager.placeHazard('barrier', gridCoord(1) + 2.5, gridCoord(2) - 11);
+    spawnCar('emergency');
+    if (!world.heatmapVisible) toggleHeatmapHandler();
+    incidentManager.logEvent('Scenario active: Emergency Storm', 'warn');
+    showToast('Scenario: Emergency Storm');
+  } else if (id === 'rush') {
+    setWeather('night');
+    while (cars.length < 32) spawnCar();
+    incidentManager.placeHazard('stalled', gridCoord(2) + 2.5, gridCoord(2) + 11);
+    incidentManager.placeHazard('cone', gridCoord(3) + 10, gridCoord(1) + 2.5);
+    if (!world.heatmapVisible) toggleHeatmapHandler();
+    incidentManager.logEvent('Scenario active: Night Rush Hour', 'warn');
+    showToast('Scenario: Night Rush Hour');
+  } else if (id === 'jaywalk') {
+    const launched = pedestrianSystem.triggerJaywalkSurge(5, (ped) => {
+      incidentManager.logEvent(`${ped.name} cleared roadway`, 'clear');
+      updateHazardBadge();
+    });
+    spawnCar('emergency');
+    if (!world.heatmapVisible) toggleHeatmapHandler();
+    incidentManager.logEvent(`ALERT: ${launched.length} jaywalkers darting across avenues!`, 'alert');
+    sound.playHorn();
+    showToast('Emergency Alert: Jaywalking surge active!');
+  }
+  updateHazardBadge();
+}
+
+scenarioButtons.forEach((btn) => {
+  btn.addEventListener('click', () => applyScenario(btn.dataset.scenario));
+});
+
+// Dashcam Snapshot Export & 15-Second Replay Buffer Controls
+function triggerSnapshot() {
+  const targetCar = cars[followedIndex] || cars[0];
+  exportDashcamPNG(renderer, scene, camera, targetCar, clock.getElapsedTime(), replayBuffer.active);
+  sound.playClick();
+  showToast('Dashcam PNG snapshot exported');
+}
+
+btnSnapshot?.addEventListener('click', triggerSnapshot);
+btnReplayExport?.addEventListener('click', triggerSnapshot);
+
+function syncReplayUI() {
+  if (!replayBar) return;
+  const maxIdx = Math.max(0, replayBuffer.frames.length - 1);
+  if (replayScrubber) {
+    replayScrubber.max = String(maxIdx);
+    replayScrubber.value = String(replayBuffer.active ? replayBuffer.cursor : maxIdx);
+  }
+  if (replayBadge) {
+    replayBadge.textContent = replayBuffer.active ? 'REPLAY' : 'BUFFER';
+    replayBadge.classList.toggle('is-replay', replayBuffer.active);
+  }
+  if (btnReplayPlay) {
+    btnReplayPlay.textContent = replayBuffer.playing ? 'Pause' : 'Play';
+  }
+  if (replayTime) {
+    if (!replayBuffer.active) {
+      replayTime.textContent = 'LIVE';
+    } else {
+      replayTime.textContent = `${replayBuffer.getOffsetSeconds().toFixed(1)}s`;
+    }
+  }
+}
+
+btnReplayToggle?.addEventListener('click', () => {
+  sound.playClick();
+  if (replayBar && replayBar.style.display === 'flex' && !replayBuffer.active) {
+    replayBar.style.display = 'none';
+    btnReplayToggle.classList.remove('active');
+    return;
+  }
+  if (replayBuffer.frames.length < 2) {
+    showToast('Buffering replay frames… wait 1s');
+    if (replayBar) replayBar.style.display = 'flex';
+    return;
+  }
+  replayBuffer.enter();
+  if (replayBar) replayBar.style.display = 'flex';
+  btnReplayToggle.classList.add('active');
+  syncReplayUI();
+  showToast('Dashcam replay active');
+});
+
+btnReplayPlay?.addEventListener('click', () => {
+  sound.playClick();
+  if (!replayBuffer.active) {
+    if (!replayBuffer.enter()) {
+      showToast('Buffering replay frames…');
+      return;
+    }
+  } else {
+    replayBuffer.playing = !replayBuffer.playing;
+  }
+  syncReplayUI();
+});
+
+btnReplayExit?.addEventListener('click', () => {
+  sound.playClick();
+  replayBuffer.exit();
+  btnReplayToggle?.classList.remove('active');
+  if (replayBar && cameraMode !== 'dashcam') replayBar.style.display = 'none';
+  syncReplayUI();
+  showToast('Returned to live simulation');
+});
+
+replayScrubber?.addEventListener('input', (e) => {
+  const idx = parseInt(e.target.value, 10);
+  if (!replayBuffer.active && replayBuffer.frames.length >= 2) {
+    replayBuffer.active = true;
+  }
+  replayBuffer.playing = false;
+  replayBuffer.setCursor(idx);
+  const frame = replayBuffer.frames[replayBuffer.cursor];
+  replayBuffer.applyFrame(frame, cars, pedestrianSystem.pedestrians, world);
+  syncReplayUI();
 });
 
 // Keyboard controls
@@ -389,7 +782,7 @@ window.addEventListener('keydown', (e) => {
     cycleCar(e.shiftKey ? -1 : 1);
   }
   if (e.key === 'c' || e.key === 'C') {
-    const modes = ['orbit', 'chase', 'cockpit', 'top', 'cctv'];
+    const modes = ['orbit', 'chase', 'cockpit', 'dashcam', 'top', 'cctv'];
     const idx = (modes.indexOf(cameraMode) + 1) % modes.length;
     setCameraMode(modes[idx]);
   }
@@ -407,6 +800,12 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'h' || e.key === 'H') {
     sound.playHorn();
   }
+  if (e.key === 'z' || e.key === 'Z') {
+    setZenMode(!document.body.classList.contains('zen-mode'));
+  }
+  if (e.key === 'Escape' && incidentManager.placementMode) {
+    setHazardTool(null);
+  }
 });
 
 window.addEventListener('keyup', (e) => {
@@ -420,21 +819,91 @@ window.addEventListener('keyup', (e) => {
   }
 });
 
-// Click Interaction in 3D Scene
+// Click & Hover Interaction in 3D Scene (including road hazard placement/removal)
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
+const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const _planeHit = new THREE.Vector3();
+
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (!incidentManager.placementMode || incidentManager.placementMode === 'remove') return;
+  pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+  pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+  if (raycaster.ray.intersectPlane(groundPlane, _planeHit)) {
+    incidentManager.updateGhost(_planeHit.x, _planeHit.z);
+  }
+});
 
 renderer.domElement.addEventListener('pointerdown', (e) => {
   pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
   pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
   raycaster.setFromCamera(pointer, camera);
 
-  // 1. Check if clicked a traffic light pole/signal head or car or pedestrian
+  // Road Hazard Placement Mode
+  if (incidentManager.placementMode) {
+    if (incidentManager.placementMode === 'remove') {
+      const hits = raycaster.intersectObjects(scene.children, true);
+      for (const hit of hits) {
+        let obj = hit.object;
+        while (obj && !obj.userData?.isHazard) obj = obj.parent;
+        if (obj && obj.userData?.isHazard) {
+          incidentManager.removeHazard(obj.userData.hazardId);
+          if (hazardCountBadge) hazardCountBadge.textContent = String(incidentManager.hazards.length);
+          sound.playClick();
+          return;
+        }
+      }
+      return;
+    }
+
+    if (raycaster.ray.intersectPlane(groundPlane, _planeHit)) {
+      if (incidentManager.placementMode === 'jaywalk') {
+        const snap = incidentManager.snapToRoad(_planeHit.x, _planeHit.z);
+        if (snap) {
+          const ped = pedestrianSystem.triggerJaywalker(snap.x, snap.z, snap.axis, (p) => {
+            incidentManager.logEvent(`${p.name} cleared roadway`, 'clear');
+            updateHazardBadge();
+          });
+          const loc = getStreetLocation(snap.x, snap.z);
+          incidentManager.logEvent(`Jaywalker incident at ${loc}`, 'alert');
+          updateHazardBadge();
+          updateFleetCounter();
+          sound.playHorn();
+          showToast(`Jaywalker (${ped.name}) darting across road!`);
+        } else {
+          showToast('Click directly on a road segment');
+        }
+        return;
+      }
+
+      const placed = incidentManager.placeHazard(incidentManager.placementMode, _planeHit.x, _planeHit.z);
+      if (placed) {
+        updateHazardBadge();
+        sound.playClick();
+        showToast(`Placed ${placed.type} on road`);
+      } else {
+        showToast('Click directly on an open road lane');
+      }
+      return;
+    }
+  }
+
+  // 1. Check if clicked a traffic light pole/signal head, hazard, car, or pedestrian
   const allHits = raycaster.intersectObjects(scene.children, true);
   for (const hit of allHits) {
     let obj = hit.object;
-    while (obj && !obj.userData?.isTrafficLight && !obj.userData?.car && !obj.userData?.pedestrian) obj = obj.parent;
+    while (obj && !obj.userData?.isTrafficLight && !obj.userData?.isHazard && !obj.userData?.car && !obj.userData?.pedestrian) obj = obj.parent;
 
+    if (obj && obj.userData?.isHazard) {
+      const h = incidentManager.hazards.find((item) => item.id === obj.userData.hazardId);
+      if (h) {
+        controls.target.set(h.x, 1, h.z);
+        showToast(`${h.type} at ${h.street} — use Remove tool to clear`);
+        sound.playClick();
+      }
+      return;
+    }
     if (obj && obj.userData?.isTrafficLight) {
       const { gx, gz } = obj.userData;
       world.toggleIntersection(gx, gz);
@@ -467,18 +936,26 @@ window.addEventListener('resize', () => {
 // Main Simulation Loop
 const clock = new THREE.Clock();
 let uiTimer = 0;
+const _camGoal = new THREE.Vector3();
+const _camLook = new THREE.Vector3();
 
 function animate() {
   requestAnimationFrame(animate);
   const rawDt = Math.min(clock.getDelta(), 0.05);
   const dt = paused ? 0 : rawDt * simSpeed;
 
-  if (dt > 0) {
+  if (replayBuffer.active) {
+    replayBuffer.step(rawDt, cars, pedestrianSystem.pedestrians, world);
+  } else if (dt > 0) {
     world.update(dt);
+    incidentManager.update(dt);
     pedestrianSystem.update(dt, cars);
+    trafficEngine.update(cars);
+    world.updateHeatmap(trafficEngine);
     for (const car of cars) {
-      car.update(dt, cars, pedestrianSystem.pedestrians);
+      car.update(dt, cars, pedestrianSystem.pedestrians, incidentManager.hazards);
     }
+    replayBuffer.record(dt, cars, pedestrianSystem.pedestrians, world, currentWeather, followedIndex);
   }
 
   // Active Vehicle Camera Tracking
@@ -486,29 +963,26 @@ function animate() {
   if (targetCar) {
     const p = targetCar.mesh.position;
     const angle = targetCar.mesh.rotation.y;
+    const fwdX = Math.sin(angle);
+    const fwdZ = Math.cos(angle);
 
     if (cameraMode === 'chase') {
-      const desiredCamPos = new THREE.Vector3(
-        p.x - Math.sin(angle) * 12.0,
-        p.y + 6.5,
-        p.z - Math.cos(angle) * 12.0
-      );
-      camera.position.lerp(desiredCamPos, Math.min(1, rawDt * 5.0));
-      controls.target.lerp(new THREE.Vector3(p.x, p.y + 1.4, p.z), Math.min(1, rawDt * 6.5));
+      _camGoal.set(p.x - fwdX * 12.0, p.y + 6.5, p.z - fwdZ * 12.0);
+      _camLook.set(p.x, p.y + 1.4, p.z);
+      camera.position.lerp(_camGoal, Math.min(1, rawDt * 5.0));
+      controls.target.lerp(_camLook, Math.min(1, rawDt * 6.5));
     } else if (cameraMode === 'cockpit') {
       // First-person hood/driver POV
-      const hoodPos = new THREE.Vector3(
-        p.x + Math.sin(angle) * 1.2,
-        p.y + 1.6,
-        p.z + Math.cos(angle) * 1.2
-      );
-      const lookPos = new THREE.Vector3(
-        p.x + Math.sin(angle) * 24.0,
-        p.y + 1.2,
-        p.z + Math.cos(angle) * 24.0
-      );
-      camera.position.lerp(hoodPos, Math.min(1, rawDt * 14.0));
-      controls.target.lerp(lookPos, Math.min(1, rawDt * 14.0));
+      _camGoal.set(p.x + fwdX * 1.2, p.y + 1.6, p.z + fwdZ * 1.2);
+      _camLook.set(p.x + fwdX * 24.0, p.y + 1.2, p.z + fwdZ * 24.0);
+      camera.position.lerp(_camGoal, Math.min(1, rawDt * 14.0));
+      controls.target.lerp(_camLook, Math.min(1, rawDt * 14.0));
+    } else if (cameraMode === 'dashcam') {
+      // Forward-Facing Dashboard Camera View (windshield interior mount looking ahead)
+      _camGoal.set(p.x + fwdX * 0.85, p.y + 1.52, p.z + fwdZ * 0.85);
+      _camLook.set(p.x + fwdX * 35.0, p.y + 1.35, p.z + fwdZ * 35.0);
+      camera.position.lerp(_camGoal, Math.min(1, rawDt * 16.0));
+      controls.target.lerp(_camLook, Math.min(1, rawDt * 16.0));
     }
 
     // Engine Audio Pitch
@@ -519,14 +993,19 @@ function animate() {
   controls.update();
   renderer.render(scene, camera);
 
-  // Update MiniMap
-  minimap.update(cars, followedIndex);
+  // Update MiniMap with traffic density heatmap, active hazards & jaywalkers
+  const activeJaywalkers = pedestrianSystem.getJaywalkers();
+  minimap.update(cars, followedIndex, trafficEngine, incidentManager.hazards, activeJaywalkers);
 
   // Periodically Update HUD & Telemetry Data
   uiTimer += rawDt;
   if (uiTimer > 0.12) {
     uiTimer = 0;
     updateTelemetry(targetCar);
+    updateHazardBadge();
+    if (replayBar && replayBar.style.display === 'flex') {
+      syncReplayUI();
+    }
   }
 }
 
@@ -578,6 +1057,110 @@ function updateTelemetry(targetCar) {
   if (telemBadge) {
     telemBadge.textContent = targetCar.isManual ? 'MANUAL' : 'AUTONOMOUS';
     telemBadge.className = `badge-pill ${targetCar.isManual ? 'pill-manual' : 'pill-auto'}`;
+  }
+
+  // Forward-Facing Dashboard Camera OSD Overlay Telemetry
+  if (cameraMode === 'dashcam' && dashcamOsd) {
+    const now = new Date();
+    const dateStr = now.toISOString().replace('T', ' ').slice(0, 19);
+    const msStr = String(now.getMilliseconds()).padStart(3, '0');
+    if (dashcamTimestamp) dashcamTimestamp.textContent = `${dateStr}.${msStr}`;
+
+    const simSec = Math.floor(clock.getElapsedTime());
+    const hh = String(Math.floor(simSec / 3600)).padStart(2, '0');
+    const mm = String(Math.floor((simSec % 3600) / 60)).padStart(2, '0');
+    const ss = String(simSec % 60).padStart(2, '0');
+    if (dashcamTimer) dashcamTimer.textContent = `${hh}:${mm}:${ss}`;
+
+    const gps = getGPSCoordinates(targetCar.mesh.position.x, targetCar.mesh.position.z);
+    if (dashcamGps) dashcamGps.textContent = `LAT: ${gps.latStr} · LON: ${gps.lonStr} · ALT: ${gps.alt}m`;
+
+    const street = getStreetLocation(targetCar.mesh.position.x, targetCar.mesh.position.z);
+    if (dashcamStreet) dashcamStreet.textContent = street.toUpperCase();
+
+    // Accelerometer & Compass Heading
+    const deg = Math.round(((targetCar.mesh.rotation.y * 180) / Math.PI + 360) % 360);
+    const cardinals = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+    const card = cardinals[Math.floor(((deg + 22.5) % 360) / 45)];
+    const gx = (targetCar.steeringAngle * (targetCar.speed / 8.0)).toFixed(2);
+    const gz = ((targetCar.throttle - targetCar.brake) * 0.45).toFixed(2);
+    if (dashcamGforce) dashcamGforce.textContent = `G-FORCE: ${gx >= 0 ? '+' : ''}${gx}X  ${gz >= 0 ? '+' : ''}${gz}Z · HDG: ${String(deg).padStart(3, '0')}° [${card}]`;
+
+    if (dashcamSpeed) dashcamSpeed.textContent = String(carKmh);
+    if (dashcamMph) dashcamMph.textContent = `${carMph} MPH`;
+    if (dashcamVehTag) dashcamVehTag.textContent = `UNIT #${String(targetCar.id).padStart(2, '0')} [${targetCar.modelType.toUpperCase()}-AV]`;
+  }
+
+  // Driver Cockpit Steering Yoke & AR Windshield Telemetry
+  if (cameraMode === 'cockpit' && cockpitOsd) {
+    const steerDeg = Math.round((targetCar.steeringAngle * 180) / Math.PI);
+    if (cockpitArSpeedVal) cockpitArSpeedVal.textContent = String(carKmh);
+    if (cockpitArMode) cockpitArMode.textContent = targetCar.isManual ? 'MANUAL DRIVE' : 'AP ENGAGED';
+    if (cockpitArDist) {
+      cockpitArDist.textContent = targetCar.nearestObstacleDist < 50
+        ? `LEAD ${targetCar.nearestObstacleDist.toFixed(1)}M`
+        : 'LANE CLEAR';
+    }
+    if (cockpitGear) {
+      cockpitGear.textContent = targetCar.speed < -0.2 ? 'R' : (Math.abs(targetCar.speed) < 0.2 ? 'P' : 'D');
+    }
+    if (cockpitStateText) cockpitStateText.textContent = targetCar.aiState;
+    if (cockpitSteerVal) cockpitSteerVal.textContent = `${steerDeg > 0 ? '+' : ''}${steerDeg}°`;
+    if (cockpitYokeSvg) {
+      const yokeRot = THREE.MathUtils.clamp(-steerDeg * 1.4, -48, 48);
+      cockpitYokeSvg.style.transform = `rotate(${yokeRot.toFixed(1)}deg)`;
+    }
+  }
+
+  // Live Traffic Operations Analytics Panel (Heatmap Mode)
+  if (world.heatmapVisible && heatmapPanel) {
+    const pct = trafficEngine.overallCongestion || 0;
+    if (heatmapCongestionVal) heatmapCongestionVal.textContent = `${pct}%`;
+    if (heatmapBarFill) heatmapBarFill.style.width = `${pct}%`;
+
+    if (heatmapCorridors) {
+      const ranked = [];
+      for (let i = 0; i < GRID_COUNT; i++) {
+        ranked.push({ label: STREET_NAMES[i] || `Street ${i + 1}`, count: trafficEngine.corridorStats.horizontal[i] || 0 });
+        ranked.push({ label: AVENUE_NAMES[i] || `Avenue ${i + 1}`, count: trafficEngine.corridorStats.vertical[i] || 0 });
+      }
+      ranked.sort((a, b) => b.count - a.count);
+      const top3 = ranked.slice(0, 3);
+      const maxCount = Math.max(1, top3[0]?.count || 1);
+
+      heatmapCorridors.replaceChildren();
+      for (const item of top3) {
+        const row = document.createElement('div');
+        row.className = 'heatmap-corridor-row';
+
+        const meta = document.createElement('div');
+        meta.className = 'heatmap-corridor-meta';
+        const nameSpan = document.createElement('span');
+        nameSpan.textContent = item.label.replace(/\s*\([^)]*\)/, '');
+        const countSpan = document.createElement('span');
+        countSpan.textContent = `${item.count} cars`;
+        meta.append(nameSpan, countSpan);
+
+        const track = document.createElement('div');
+        track.className = 'heatmap-corridor-track';
+        const fill = document.createElement('div');
+        fill.className = 'heatmap-corridor-fill';
+        fill.style.width = `${Math.round((item.count / maxCount) * 100)}%`;
+        fill.style.background = item.count > 4 ? '#ef4444' : (item.count > 2 ? '#f59e0b' : '#22c55e');
+        track.appendChild(fill);
+
+        row.append(meta, track);
+        heatmapCorridors.appendChild(row);
+      }
+    }
+
+    if (heatmapBusiestName && trafficEngine.busiestIntersection) {
+      heatmapBusiestName.textContent = trafficEngine.busiestIntersection.name;
+    }
+    if (heatmapBusiestCount && trafficEngine.busiestIntersection) {
+      const bi = trafficEngine.busiestIntersection;
+      heatmapBusiestCount.textContent = `${bi.count} vehicles (${bi.queued || 0} queued)`;
+    }
   }
 }
 

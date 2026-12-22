@@ -19,9 +19,20 @@ export class PedestrianSystem {
     this.world = world;
     this.pedestrians = [];
     this.nextPedId = 1;
+    this.isRain = false;
+    this._toTarget = new THREE.Vector3();
 
     // Spawn initial diverse crowd around sidewalks and intersections
     this.spawnBatch(24);
+  }
+
+  setRainMode(isRain) {
+    this.isRain = Boolean(isRain);
+    for (const ped of this.pedestrians) {
+      if (ped.umbrella) {
+        ped.umbrella.visible = this.isRain;
+      }
+    }
   }
 
   spawnBatch(count) {
@@ -136,6 +147,45 @@ export class PedestrianSystem {
     alertMesh.position.y = 2.15;
     group.add(alertMesh);
 
+    // Rain Umbrella (shown only in rain mode)
+    const umbrellaColors = [0xef4444, 0x38bdf8, 0xf59e0b, 0x10b981, 0xec4899, 0x8b5cf6, 0xf8fafc];
+    const umbrella = new THREE.Group();
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.35 });
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.95, 6), poleMat);
+    pole.position.set(0.28, 1.85, 0.1);
+    umbrella.add(pole);
+
+    const canopyMat = new THREE.MeshStandardMaterial({
+      color: umbrellaColors[id % umbrellaColors.length],
+      roughness: 0.45,
+      metalness: 0.08,
+      side: THREE.DoubleSide,
+    });
+    const canopy = new THREE.Mesh(
+      new THREE.SphereGeometry(0.72, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.45),
+      canopyMat
+    );
+    canopy.position.set(0.22, 1.88, 0.06);
+    canopy.rotation.z = 0.08;
+    canopy.castShadow = true;
+    umbrella.add(canopy);
+    umbrella.visible = this.isRain;
+    group.add(umbrella);
+
+    // Pulsing ground alert ring (visible only while jaywalking mid-block)
+    const jaywalkRingMat = new THREE.MeshBasicMaterial({
+      color: 0xef4444,
+      transparent: true,
+      opacity: 0.78,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const jaywalkRing = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.35, 24), jaywalkRingMat);
+    jaywalkRing.rotation.x = -Math.PI / 2;
+    jaywalkRing.position.y = -0.18;
+    jaywalkRing.visible = false;
+    group.add(jaywalkRing);
+
     // Spawn Location: Assign to a random intersection or block sidewalk
     const gx = Math.floor(Math.random() * GRID_COUNT);
     const gz = Math.floor(Math.random() * GRID_COUNT);
@@ -160,9 +210,13 @@ export class PedestrianSystem {
       rightArmGroup,
       alertMesh,
       alertMat,
+      umbrella,
+      jaywalkRing,
+      jaywalkRingMat,
+      isTempJaywalker: false,
       speed: 1.35 + Math.random() * 0.55,
       animTime: Math.random() * 20,
-      state: 'WALKING_SIDEWALK', // 'WALKING_SIDEWALK' | 'WAITING_AT_CROSSWALK' | 'CROSSING_ROAD' | 'STARTLED'
+      state: 'WALKING_SIDEWALK', // 'WALKING_SIDEWALK' | 'WAITING_AT_CROSSWALK' | 'CROSSING_ROAD' | 'JAYWALKING'
       gx,
       gz,
       crossingAxis: 'x', // 'x' (crossing East-West road) or 'z' (crossing North-South road)
@@ -236,6 +290,90 @@ export class PedestrianSystem {
     }
   }
 
+  getJaywalkers() {
+    return this.pedestrians.filter((p) => p.state === 'JAYWALKING');
+  }
+
+  // Launch a single mid-block jaywalker crossing across the road at (wx, wz)
+  triggerJaywalker(wx, wz, axis = 'x', onCleared = null) {
+    // Reuse a non-jaywalking pedestrian or spawn a fresh one if all busy
+    let ped = this.pedestrians.find((p) => p.state !== 'JAYWALKING');
+    if (!ped) {
+      ped = this.createPedestrian(this.nextPedId++);
+      this.pedestrians.push(ped);
+    }
+
+    const halfCross = ROAD_WIDTH / 2 + 1.45;
+    const fromPositive = Math.random() > 0.5;
+    const sideSign = fromPositive ? 1 : -1;
+
+    if (axis === 'x') {
+      // Road runs East-West, so jaywalker darts North-South across it
+      const roadZ = gridCoord(this._nearestGridIndex(wz));
+      ped.mesh.position.set(wx, 0.28, roadZ + sideSign * halfCross);
+      ped.targetPos.set(wx, 0.28, roadZ - sideSign * halfCross);
+      ped.gx = this._nearestGridIndex(wx);
+      ped.gz = this._nearestGridIndex(roadZ);
+    } else {
+      // Road runs North-South, so jaywalker darts East-West across it
+      const roadX = gridCoord(this._nearestGridIndex(wx));
+      ped.mesh.position.set(roadX + sideSign * halfCross, 0.28, wz);
+      ped.targetPos.set(roadX - sideSign * halfCross, 0.28, wz);
+      ped.gx = this._nearestGridIndex(roadX);
+      ped.gz = this._nearestGridIndex(wz);
+    }
+
+    ped.state = 'JAYWALKING';
+    ped.onJaywalkCleared = onCleared;
+    ped.alertMat.color.setHex(0xef4444);
+    ped.alertMat.opacity = 1.0;
+    ped.jaywalkRing.visible = true;
+    return ped;
+  }
+
+  // Launch multiple mid-block jaywalkers simultaneously across central avenues
+  triggerJaywalkSurge(count = 5, onCleared = null) {
+    const spots = [
+      { x: gridCoord(1) + 12, z: gridCoord(2), axis: 'x' },
+      { x: gridCoord(2), z: gridCoord(1) + 11, axis: 'z' },
+      { x: gridCoord(2) + 11, z: gridCoord(2), axis: 'x' },
+      { x: gridCoord(2), z: gridCoord(2) + 11, axis: 'z' },
+      { x: gridCoord(3) - 10, z: gridCoord(2), axis: 'x' },
+      { x: gridCoord(2), z: gridCoord(3) - 10, axis: 'z' },
+    ];
+    const launched = [];
+    for (let i = 0; i < Math.min(count, spots.length); i++) {
+      const s = spots[i];
+      launched.push(this.triggerJaywalker(s.x, s.z, s.axis, onCleared));
+    }
+    return launched;
+  }
+
+  clearJaywalkers() {
+    for (const ped of this.pedestrians) {
+      if (ped.state === 'JAYWALKING') {
+        ped.state = 'WALKING_SIDEWALK';
+        ped.jaywalkRing.visible = false;
+        ped.alertMat.opacity = 0;
+        ped.onJaywalkCleared = null;
+        this.pickNextGoal(ped);
+      }
+    }
+  }
+
+  _nearestGridIndex(coord) {
+    let best = 0;
+    let minD = Infinity;
+    for (let i = 0; i < GRID_COUNT; i++) {
+      const d = Math.abs(coord - gridCoord(i));
+      if (d < minD) {
+        minD = d;
+        best = i;
+      }
+    }
+    return best;
+  }
+
   update(dt, allCars = []) {
     for (const ped of this.pedestrians) {
       ped.animTime += dt;
@@ -244,10 +382,60 @@ export class PedestrianSystem {
         this.updateWaiting(dt, ped);
       } else if (ped.state === 'CROSSING_ROAD') {
         this.updateCrossing(dt, ped, allCars);
+      } else if (ped.state === 'JAYWALKING') {
+        this.updateJaywalking(dt, ped, allCars);
       } else if (ped.state === 'WALKING_SIDEWALK') {
         this.updateWalking(dt, ped);
       }
     }
+  }
+
+  updateJaywalking(dt, ped, allCars) {
+    this._toTarget.subVectors(ped.targetPos, ped.mesh.position);
+    const dist = this._toTarget.length();
+
+    if (dist < 0.65) {
+      ped.state = 'WALKING_SIDEWALK';
+      ped.jaywalkRing.visible = false;
+      ped.alertMat.opacity = 0;
+      const cb = ped.onJaywalkCleared;
+      ped.onJaywalkCleared = null;
+      this.pickNextGoal(ped);
+      if (cb) cb(ped);
+      return;
+    }
+
+    const walkAngle = Math.atan2(this._toTarget.x, this._toTarget.z);
+    ped.mesh.rotation.y = walkAngle;
+
+    // Urgent mid-block darting speed (even faster if a car is closing in)
+    let carClose = false;
+    for (const car of allCars) {
+      if (ped.mesh.position.distanceTo(car.mesh.position) < 9.5 && Math.abs(car.speed) > 1.0) {
+        carClose = true;
+        break;
+      }
+    }
+    const dashSpeed = ped.speed * (carClose ? 2.1 : 1.65);
+    const step = dashSpeed * dt;
+    ped.mesh.position.x += Math.sin(walkAngle) * step;
+    ped.mesh.position.z += Math.cos(walkAngle) * step;
+
+    // Rapid running animation
+    const swing = Math.sin(ped.animTime * dashSpeed * 7.4) * 0.72;
+    ped.leftLegGroup.rotation.x = swing;
+    ped.rightLegGroup.rotation.x = -swing;
+    ped.leftArmGroup.rotation.x = -swing * 1.05;
+    ped.rightArmGroup.rotation.x = swing * 1.05;
+
+    // Flashing red/magenta alert beacon and pulsing ground ring
+    const flash = Math.sin(ped.animTime * 16.0) > 0;
+    ped.alertMat.opacity = 1.0;
+    ped.alertMat.color.setHex(flash ? 0xef4444 : 0xf43f5e);
+    ped.alertMesh.scale.setScalar(flash ? 1.35 : 0.95);
+    const ringScale = 0.85 + (Math.sin(ped.animTime * 8.0) * 0.5 + 0.5) * 0.75;
+    ped.jaywalkRing.scale.set(ringScale, ringScale, 1);
+    ped.jaywalkRingMat.opacity = flash ? 0.9 : 0.45;
   }
 
   updateWaiting(dt, ped) {
@@ -264,8 +452,8 @@ export class PedestrianSystem {
     ped.head.rotation.y = Math.sin(ped.lookTimer * 1.5) * 0.55;
 
     // Orient towards crosswalk target
-    const toTarget = new THREE.Vector3().subVectors(ped.targetPos, ped.mesh.position);
-    ped.mesh.rotation.y = Math.atan2(toTarget.x, toTarget.z);
+    this._toTarget.subVectors(ped.targetPos, ped.mesh.position);
+    ped.mesh.rotation.y = Math.atan2(this._toTarget.x, this._toTarget.z);
 
     // Check Traffic Signal for Pedestrian Crossing:
     // When cars on the crossing road axis have RED (or all-red), pedestrian WALK signal is ON!
@@ -299,8 +487,8 @@ export class PedestrianSystem {
   }
 
   updateCrossing(dt, ped, allCars) {
-    const toTarget = new THREE.Vector3().subVectors(ped.targetPos, ped.mesh.position);
-    const dist = toTarget.length();
+    this._toTarget.subVectors(ped.targetPos, ped.mesh.position);
+    const dist = this._toTarget.length();
 
     if (dist < 0.6) {
       // Finished crossing! Step onto destination sidewalk curb
@@ -311,7 +499,7 @@ export class PedestrianSystem {
     }
 
     // Orient toward target
-    const walkAngle = Math.atan2(toTarget.x, toTarget.z);
+    const walkAngle = Math.atan2(this._toTarget.x, this._toTarget.z);
     ped.mesh.rotation.y = walkAngle;
 
     // Check for oncoming autonomous vehicles approaching crosswalk
@@ -350,15 +538,15 @@ export class PedestrianSystem {
   }
 
   updateWalking(dt, ped) {
-    const toTarget = new THREE.Vector3().subVectors(ped.targetPos, ped.mesh.position);
-    const dist = toTarget.length();
+    this._toTarget.subVectors(ped.targetPos, ped.mesh.position);
+    const dist = this._toTarget.length();
 
     if (dist < 0.8) {
       this.pickNextGoal(ped);
       return;
     }
 
-    const walkAngle = Math.atan2(toTarget.x, toTarget.z);
+    const walkAngle = Math.atan2(this._toTarget.x, this._toTarget.z);
     ped.mesh.rotation.y = walkAngle;
 
     const step = ped.speed * dt;

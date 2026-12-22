@@ -29,6 +29,53 @@ export function laneOffsetVec(dirIdx) {
   }
 }
 
+// Shared procedural additive glow textures for headlight beams & brake pools
+let _headlightPoolTex = null;
+let _brakePoolTex = null;
+
+function getHeadlightPoolTexture() {
+  if (_headlightPoolTex) return _headlightPoolTex;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  const grad = ctx.createLinearGradient(64, 256, 64, 0);
+  grad.addColorStop(0, 'rgba(255, 249, 214, 0.72)');
+  grad.addColorStop(0.35, 'rgba(255, 245, 200, 0.28)');
+  grad.addColorStop(1, 'rgba(255, 245, 200, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.moveTo(46, 256);
+  ctx.lineTo(82, 256);
+  ctx.lineTo(126, 0);
+  ctx.lineTo(2, 0);
+  ctx.closePath();
+  ctx.fill();
+  _headlightPoolTex = new THREE.CanvasTexture(canvas);
+  _headlightPoolTex.colorSpace = THREE.SRGBColorSpace;
+  return _headlightPoolTex;
+}
+
+function getBrakePoolTexture() {
+  if (_brakePoolTex) return _brakePoolTex;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 60);
+  grad.addColorStop(0, 'rgba(255, 40, 40, 0.85)');
+  grad.addColorStop(0.45, 'rgba(239, 68, 68, 0.35)');
+  grad.addColorStop(1, 'rgba(239, 68, 68, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  _brakePoolTex = new THREE.CanvasTexture(canvas);
+  _brakePoolTex.colorSpace = THREE.SRGBColorSpace;
+  return _brakePoolTex;
+}
+
+const PATH_SEGMENTS = 14;
+const BBOX_POOL_SIZE = 6;
+
 export class AutonomousCar {
   constructor(id, scene, world, modelType = null) {
     this.id = id;
@@ -102,6 +149,11 @@ export class AutonomousCar {
     this.turnTargetPos = new THREE.Vector3();
     this.turnStartAngle = 0;
     this.turnTargetAngle = 0;
+    this.weatherMode = 'day';
+    this.scanPulseTime = Math.random() * 10;
+    this.hazardWaitTimer = 0;
+    this.jaywalkLogCooldown = 0;
+    this.onHazardEvent = null;
 
     this.mesh = this.buildMesh();
     this.mesh.userData.car = this;
@@ -295,6 +347,19 @@ export class AutonomousCar {
       group.add(hl);
     });
 
+    // Headlight ground beam glow pool (visible in Sunset, Night, Rain)
+    this.headlightPoolMat = new THREE.MeshBasicMaterial({
+      map: getHeadlightPoolTexture(),
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const hlPool = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 12.5), this.headlightPoolMat);
+    hlPool.rotation.x = -Math.PI / 2;
+    hlPool.position.set(0, 0.055, l / 2 + 6.1);
+    group.add(hlPool);
+
     // Taillights / Brake Lights (Rear is -Z)
     this.brakeLightMat = new THREE.MeshBasicMaterial({ color: 0x7f1d1d });
     [-w * 0.34, w * 0.34].forEach((xPos) => {
@@ -302,6 +367,19 @@ export class AutonomousCar {
       bl.position.set(xPos, 0.8, -l / 2 - 0.02);
       group.add(bl);
     });
+
+    // Rear brake/taillight ground glow pool
+    this.brakePoolMat = new THREE.MeshBasicMaterial({
+      map: getBrakePoolTexture(),
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const brPool = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 5.2), this.brakePoolMat);
+    brPool.rotation.x = -Math.PI / 2;
+    brPool.position.set(0, 0.055, -l / 2 - 2.3);
+    group.add(brPool);
 
     // Amber Turn Signal Blinkers (Front & Rear corners)
     this.blinkerLeftMat = new THREE.MeshBasicMaterial({ color: 0x451a03 });
@@ -354,9 +432,9 @@ export class AutonomousCar {
     this.radarCone.visible = false;
     group.add(this.radarCone);
 
-    // Sensor Visualizer 3: 360 LiDAR Rays & Hit Dots
+    // Sensor Visualizer 3: 360 LiDAR Rays, Concentric Pulsing Rings & Point Cloud Sweep
     this.lidarRaysGroup = new THREE.Group();
-    const rayLineMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45 });
+    const rayLineMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.5 });
     this.lidarRayLines = [];
     for (let r = 0; r < 12; r++) {
       const lineGeo = new THREE.BufferGeometry().setFromPoints([
@@ -367,18 +445,111 @@ export class AutonomousCar {
       this.lidarRaysGroup.add(line);
       this.lidarRayLines.push(line);
     }
+
+    // Concentric pulsing cyan scan rings
+    this.lidarScanRings = [];
+    for (let i = 0; i < 2; i++) {
+      const sGeo = new THREE.RingGeometry(0.92, 1.0, 48);
+      const sMat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.55,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const sMesh = new THREE.Mesh(sGeo, sMat);
+      sMesh.rotation.x = -Math.PI / 2;
+      sMesh.position.y = 0.11;
+      this.lidarRaysGroup.add(sMesh);
+      this.lidarScanRings.push({ mesh: sMesh, mat: sMat, phase: i * 0.5 });
+    }
+
+    // Rotating 3D cyan LiDAR point cloud sweep (concentric rings of dots)
+    const ptCount = 280;
+    const ptPos = new Float32Array(ptCount * 3);
+    const ptCol = new Float32Array(ptCount * 3);
+    for (let i = 0; i < ptCount; i++) {
+      const ring = i % 7;
+      const radius = 3.2 + ring * 2.1 + (Math.random() - 0.5) * 0.45;
+      const theta = (Math.floor(i / 7) / (ptCount / 7)) * Math.PI * 2 + ring * 0.11;
+      ptPos[i * 3] = Math.sin(theta) * radius;
+      ptPos[i * 3 + 1] = 0.18 + Math.random() * 0.25;
+      ptPos[i * 3 + 2] = Math.cos(theta) * radius;
+      // Bright cyan fading slightly outward
+      const fade = 1.0 - (ring / 9);
+      ptCol[i * 3] = 0.22 * fade;
+      ptCol[i * 3 + 1] = 0.85 * fade;
+      ptCol[i * 3 + 2] = 1.0 * fade;
+    }
+    const ptGeo = new THREE.BufferGeometry();
+    ptGeo.setAttribute('position', new THREE.BufferAttribute(ptPos, 3));
+    ptGeo.setAttribute('color', new THREE.BufferAttribute(ptCol, 3));
+    this.lidarPointCloud = new THREE.Points(
+      ptGeo,
+      new THREE.PointsMaterial({
+        size: 0.28,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.88,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    this.lidarRaysGroup.add(this.lidarPointCloud);
+
     this.lidarRaysGroup.visible = false;
     group.add(this.lidarRaysGroup);
 
-    // Sensor Visualizer 4: Projected Path Ribbon
+    // Dynamic wireframe bounding boxes for nearby detected vehicles & pedestrians (scene space)
+    this.bboxPool = [];
+    const carBoxEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1));
+    for (let i = 0; i < BBOX_POOL_SIZE; i++) {
+      const bMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.9 });
+      const bLine = new THREE.LineSegments(carBoxEdges, bMat);
+      bLine.visible = false;
+      this.scene.add(bLine);
+      this.bboxPool.push({ mesh: bLine, mat: bMat });
+    }
+
+    // Sensor Visualizer 4: Glowing Curved Trajectory Path Ribbon
+    const ribbonVertCount = (PATH_SEGMENTS + 1) * 2;
+    const ribbonPositions = new Float32Array(ribbonVertCount * 3);
+    const ribbonColors = new Float32Array(ribbonVertCount * 3);
+    const ribbonIndices = [];
+    for (let i = 0; i < PATH_SEGMENTS; i++) {
+      const base = i * 2;
+      ribbonIndices.push(base, base + 1, base + 2);
+      ribbonIndices.push(base + 1, base + 3, base + 2);
+    }
+    for (let i = 0; i <= PATH_SEGMENTS; i++) {
+      const t = i / PATH_SEGMENTS;
+      const fade = 1.0 - t * 0.82;
+      for (let side = 0; side < 2; side++) {
+        const idx = (i * 2 + side) * 3;
+        ribbonColors[idx] = 0.2 * fade;
+        ribbonColors[idx + 1] = 0.82 * fade;
+        ribbonColors[idx + 2] = 1.0 * fade;
+      }
+    }
     const pathGeo = new THREE.BufferGeometry();
-    const pathPositions = new Float32Array(30 * 3);
-    pathGeo.setAttribute('position', new THREE.BufferAttribute(pathPositions, 3));
-    this.pathLine = new THREE.Line(
+    pathGeo.setAttribute('position', new THREE.BufferAttribute(ribbonPositions, 3));
+    pathGeo.setAttribute('color', new THREE.BufferAttribute(ribbonColors, 3));
+    pathGeo.setIndex(ribbonIndices);
+
+    this.pathLine = new THREE.Mesh(
       pathGeo,
-      new THREE.LineBasicMaterial({ color: 0x38bdf8, linewidth: 2, transparent: true, opacity: 0.8 })
+      new THREE.MeshBasicMaterial({
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.62,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
     );
     this.pathLine.visible = false;
+    this.pathLine.frustumCulled = false;
     this.scene.add(this.pathLine);
 
     return group;
@@ -422,8 +593,24 @@ export class AutonomousCar {
     this.sensorVis[type] = active;
     if (type === 'ring') this.lidarRing.visible = active;
     if (type === 'radar') this.radarCone.visible = active;
-    if (type === 'lidar') this.lidarRaysGroup.visible = active;
+    if (type === 'lidar') {
+      this.lidarRaysGroup.visible = active;
+      if (!active && this.bboxPool) {
+        this.bboxPool.forEach((b) => { b.mesh.visible = false; });
+      }
+    }
     if (type === 'path') this.pathLine.visible = active;
+  }
+
+  setWeatherMode(preset) {
+    this.weatherMode = preset;
+    const isLowLight = preset === 'night' || preset === 'rain' || preset === 'sunset';
+    if (this.headlightPoolMat) {
+      this.headlightPoolMat.opacity = preset === 'night' ? 0.78 : (preset === 'rain' ? 0.68 : (preset === 'sunset' ? 0.38 : 0.0));
+    }
+    if (this.headlightMat) {
+      this.headlightMat.color.setHex(isLowLight ? 0xffffff : 0xfef9c3);
+    }
   }
 
   setManualMode(enabled) {
@@ -433,7 +620,7 @@ export class AutonomousCar {
     }
   }
 
-  update(dt, allCars, pedestrians = []) {
+  update(dt, allCars, pedestrians = [], hazards = []) {
     // Strobe lights for emergency vehicle
     if (this.isEmergency && this.strobeRed && this.strobeBlue) {
       this.strobeTimer += dt * 8.0;
@@ -443,14 +630,22 @@ export class AutonomousCar {
     }
 
     if (this.isManual) {
-      this.updateManualPhysics(dt, allCars);
+      this.updateManualPhysics(dt, allCars, hazards, pedestrians);
     } else {
-      this.updateAutonomousAI(dt, allCars, pedestrians);
+      this.updateAutonomousAI(dt, allCars, pedestrians, hazards);
     }
 
-    // Brake lights illumination
+    // Brake lights illumination & rear asphalt glow pool
     const braking = this.isBraking || this.brake > 0.1 || (this.speed < 0.6 && !this.isManual);
     this.brakeLightMat.color.setHex(braking ? 0xff1e1e : 0x7f1d1d);
+    if (this.brakePoolMat) {
+      const isLowLight = this.weatherMode === 'night' || this.weatherMode === 'rain' || this.weatherMode === 'sunset';
+      if (braking) {
+        this.brakePoolMat.opacity = isLowLight ? 0.72 : 0.25;
+      } else {
+        this.brakePoolMat.opacity = isLowLight ? 0.22 : 0.0;
+      }
+    }
 
     // Front wheels steering angle
     for (const sg of this.frontWheelSteerGroups) {
@@ -482,18 +677,19 @@ export class AutonomousCar {
       this.blinkerRightMat.color.setHex(0x451a03);
     }
 
-    // Update dynamic LiDAR rays if visible
+    // Update dynamic LiDAR rays, point cloud, pulsing rings & wireframe bounding boxes if visible
     if (this.sensorVis.lidar) {
-      this.updateLidarRays(allCars);
+      this.scanPulseTime += dt;
+      this.updateLidarRays(allCars, pedestrians, hazards);
     }
 
-    // Update projected path ribbon if visible
+    // Update projected curved path ribbon if visible
     if (this.sensorVis.path) {
       this.updatePathLine();
     }
   }
 
-  updateAutonomousAI(dt, allCars, pedestrians) {
+  updateAutonomousAI(dt, allCars, pedestrians, hazards = []) {
     const dir = DIRS[this.dirIdx];
     const off = laneOffsetVec(this.dirIdx);
 
@@ -579,15 +775,29 @@ export class AutonomousCar {
       }
     }
 
-    // 5. Pedestrian Crosswalk & Obstacle Yielding
+    // 5. Pedestrian Crosswalk & Emergency Jaywalker Braking
+    if (this.jaywalkLogCooldown > 0) this.jaywalkLogCooldown -= dt;
     for (const ped of pedestrians) {
       const px = ped.mesh.position.x - this.mesh.position.x;
       const pz = ped.mesh.position.z - this.mesh.position.z;
       const dist = Math.hypot(px, pz);
-      if (dist > 14.0) continue;
+      const isJaywalking = ped.state === 'JAYWALKING';
+      if (dist > (isJaywalking ? 17.5 : 14.0)) continue;
 
       const forwardProj = px * forwardX + pz * forwardZ;
       const lateralDist = Math.abs(px * -forwardZ + pz * forwardX);
+
+      if (isJaywalking && forwardProj > 0.3 && lateralDist < 4.1) {
+        this.nearestObstacleDist = Math.min(this.nearestObstacleDist, forwardProj);
+        desiredSpeed = 0;
+        this.isBraking = true;
+        this.aiState = 'EMERGENCY BRAKE (JAYWALKER)';
+        if (this.jaywalkLogCooldown <= 0 && this.onHazardEvent) {
+          this.jaywalkLogCooldown = 4.5;
+          this.onHazardEvent(`Unit #${this.id} emergency-braked for jaywalker!`, 'jaywalk');
+        }
+        break;
+      }
 
       // Check if pedestrian is in the car's lane or actively crossing the crosswalk ahead
       if (forwardProj > 0.6 && lateralDist < 3.2) {
@@ -603,6 +813,70 @@ export class AutonomousCar {
           this.aiState = 'CAUTION (PEDESTRIAN AHEAD)';
         }
       }
+    }
+
+    // 6. Roadblock & Hazard Detection + Smart U-Turn Rerouting
+    let blockedByHazard = false;
+    for (const h of hazards) {
+      const hx = h.x - this.mesh.position.x;
+      const hz = h.z - this.mesh.position.z;
+      const dist = Math.hypot(hx, hz);
+      if (dist > 18.0) continue;
+
+      const forwardProj = hx * forwardX + hz * forwardZ;
+      const lateralDist = Math.abs(hx * -forwardZ + hz * forwardX);
+      if (forwardProj > 0.3 && lateralDist < h.radius + 0.9) {
+        this.nearestObstacleDist = Math.min(this.nearestObstacleDist, forwardProj);
+        if (forwardProj < 9.5) {
+          desiredSpeed = 0;
+          this.isBraking = true;
+          this.aiState = 'AVOIDING HAZARD';
+          blockedByHazard = true;
+          break;
+        } else {
+          desiredSpeed = Math.min(desiredSpeed, 3.0);
+          this.isBraking = true;
+          this.aiState = 'HAZARD AHEAD (BRAKING)';
+        }
+      }
+    }
+
+    if (blockedByHazard) {
+      this.hazardWaitTimer += dt;
+      if (this.hazardWaitTimer > 0.85) {
+        // Reroute: reverse direction back to previous intersection on opposite clear lane
+        this.hazardWaitTimer = 0;
+        const oldTargetGx = this.targetGx;
+        const oldTargetGz = this.targetGz;
+        const prevGx = this.gx;
+        const prevGz = this.gz;
+        this.dirIdx = (this.dirIdx + 2) % 4;
+        this.gx = oldTargetGx;
+        this.gz = oldTargetGz;
+        if (this.isValidGrid(prevGx, prevGz)) {
+          this.targetGx = prevGx;
+          this.targetGz = prevGz;
+        } else {
+          const next = this.nextGrid(this.gx, this.gz, this.dirIdx);
+          this.targetGx = THREE.MathUtils.clamp(next.gx, 0, GRID_COUNT - 1);
+          this.targetGz = THREE.MathUtils.clamp(next.gz, 0, GRID_COUNT - 1);
+        }
+        const newOff = laneOffsetVec(this.dirIdx);
+        if (DIRS[this.dirIdx].axis === 'x') {
+          this.mesh.position.z = gridCoord(this.targetGz) + newOff.oz;
+        } else {
+          this.mesh.position.x = gridCoord(this.targetGx) + newOff.ox;
+        }
+        this.mesh.rotation.y = DIRS[this.dirIdx].angle;
+        this.speed = 2.6;
+        this.isBraking = false;
+        this.aiState = 'REROUTING (DETOUR)';
+        if (this.onHazardEvent) {
+          this.onHazardEvent(`Unit #${this.id} rerouted around road hazard`);
+        }
+      }
+    } else {
+      this.hazardWaitTimer = Math.max(0, this.hazardWaitTimer - dt * 0.8);
     }
 
     // Update Radar Cone color based on detection
@@ -657,7 +931,7 @@ export class AutonomousCar {
     this.distanceTraveled += ds;
   }
 
-  updateManualPhysics(dt, allCars) {
+  updateManualPhysics(dt, allCars, hazards = [], pedestrians = []) {
     const inputs = this.manualInputs;
 
     // Acceleration / Reverse
@@ -720,6 +994,35 @@ export class AutonomousCar {
         }
       }
     }
+    for (const h of hazards) {
+      const hx = h.x - this.mesh.position.x;
+      const hz = h.z - this.mesh.position.z;
+      const dist = Math.hypot(hx, hz);
+      if (dist < h.radius + 3.2) {
+        const forwardProj = hx * forwardX + hz * forwardZ;
+        if (forwardProj > 0.4 && this.speed > 0) {
+          this.speed = Math.max(0, this.speed - 32.0 * dt);
+          this.isBraking = true;
+          this.aiState = 'MANUAL AEB (HAZARD)!';
+          break;
+        }
+      }
+    }
+    for (const ped of pedestrians) {
+      if (ped.state !== 'JAYWALKING') continue;
+      const px = ped.mesh.position.x - this.mesh.position.x;
+      const pz = ped.mesh.position.z - this.mesh.position.z;
+      const dist = Math.hypot(px, pz);
+      if (dist < 10.5) {
+        const forwardProj = px * forwardX + pz * forwardZ;
+        if (forwardProj > 0.3 && this.speed > 0) {
+          this.speed = Math.max(0, this.speed - 36.0 * dt);
+          this.isBraking = true;
+          this.aiState = 'MANUAL AEB (JAYWALKER)!';
+          break;
+        }
+      }
+    }
 
     // Apply rotation and displacement
     if (Math.abs(this.speed) > 0.1) {
@@ -733,15 +1036,29 @@ export class AutonomousCar {
     this.distanceTraveled += Math.abs(ds);
   }
 
-  updateLidarRays(allCars) {
+  updateLidarRays(allCars, pedestrians = [], hazards = []) {
     const rayCount = this.lidarRayLines.length;
     const baseAngle = this.lidarPucks[0] ? this.lidarPucks[0].rotation.y : 0;
 
+    // Rotate 3D point cloud sweep
+    if (this.lidarPointCloud) {
+      this.lidarPointCloud.rotation.y = baseAngle * 0.25;
+    }
+
+    // Animate concentric pulsing scan rings
+    if (this.lidarScanRings) {
+      for (const ring of this.lidarScanRings) {
+        const p = (this.scanPulseTime * 0.55 + ring.phase) % 1.0;
+        const radius = 2.6 + p * 14.0;
+        ring.mesh.scale.set(radius, radius, 1);
+        ring.mat.opacity = (1.0 - p) * 0.65;
+      }
+    }
+
     for (let r = 0; r < rayCount; r++) {
       const angle = baseAngle + (r / rayCount) * Math.PI * 2;
-      const maxRange = 12.0;
+      const maxRange = 14.0;
 
-      // Simple ray check against other cars
       let hitRange = maxRange;
       const rayDirX = Math.sin(this.mesh.rotation.y + angle);
       const rayDirZ = Math.cos(this.mesh.rotation.y + angle);
@@ -759,7 +1076,6 @@ export class AutonomousCar {
         }
       }
 
-      // Update line points
       const line = this.lidarRayLines[r];
       const localX = Math.sin(angle) * hitRange;
       const localZ = Math.cos(angle) * hitRange;
@@ -769,32 +1085,125 @@ export class AutonomousCar {
       positions[5] = localZ;
       line.geometry.attributes.position.needsUpdate = true;
     }
+
+    // Update dynamic wireframe bounding boxes around closest detected vehicles & pedestrians
+    if (this.bboxPool) {
+      const candidates = [];
+      for (const other of allCars) {
+        if (other.id === this.id) continue;
+        const dist = this.mesh.position.distanceTo(other.mesh.position);
+        if (dist < 19.0) {
+          candidates.push({
+            kind: 'car',
+            dist,
+            x: other.mesh.position.x,
+            y: 1.15,
+            z: other.mesh.position.z,
+            rotY: other.mesh.rotation.y,
+            w: 2.55,
+            h: other.modelType === 'shuttle' ? 2.55 : 2.1,
+            l: 5.1,
+          });
+        }
+      }
+      for (const ped of pedestrians) {
+        const dist = this.mesh.position.distanceTo(ped.mesh.position);
+        const isJaywalking = ped.state === 'JAYWALKING';
+        if (dist < (isJaywalking ? 22.0 : 16.0)) {
+          candidates.push({
+            kind: isJaywalking ? 'jaywalker' : 'ped',
+            dist,
+            x: ped.mesh.position.x,
+            y: 1.25,
+            z: ped.mesh.position.z,
+            rotY: ped.mesh.rotation.y,
+            w: isJaywalking ? 1.25 : 0.95,
+            h: 2.25,
+            l: isJaywalking ? 1.25 : 0.95,
+          });
+        }
+      }
+      for (const h of hazards) {
+        const dist = Math.hypot(h.x - this.mesh.position.x, h.z - this.mesh.position.z);
+        if (dist < 22.0) {
+          candidates.push({
+            kind: 'hazard',
+            dist,
+            x: h.x,
+            y: 0.9,
+            z: h.z,
+            rotY: h.rotY,
+            w: h.type === 'stalled' ? 2.6 : 3.9,
+            h: 1.8,
+            l: h.type === 'stalled' ? 4.8 : 2.6,
+          });
+        }
+      }
+      candidates.sort((a, b) => a.dist - b.dist);
+
+      for (let i = 0; i < this.bboxPool.length; i++) {
+        const box = this.bboxPool[i];
+        const c = candidates[i];
+        if (!c) {
+          box.mesh.visible = false;
+          continue;
+        }
+        box.mesh.visible = true;
+        box.mesh.position.set(c.x, c.y, c.z);
+        box.mesh.rotation.set(0, c.rotY, 0);
+        box.mesh.scale.set(c.w, c.h, c.l);
+        if (c.kind === 'jaywalker') {
+          box.mat.color.setHex(0xef4444);
+        } else if (c.kind === 'hazard') {
+          box.mat.color.setHex(0xf97316);
+        } else if (c.kind === 'ped') {
+          box.mat.color.setHex(c.dist < 8.5 ? 0xf59e0b : 0xfacc15);
+        } else {
+          box.mat.color.setHex(c.dist < 7.5 ? 0xef4444 : (c.dist < 12.5 ? 0xf59e0b : 0x38bdf8));
+        }
+      }
+    }
   }
 
   updatePathLine() {
-    const points = [];
-    const p = this.mesh.position;
-    const angle = this.mesh.rotation.y;
-    points.push(new THREE.Vector3(p.x, 0.08, p.z));
-
-    const forwardX = Math.sin(angle);
-    const forwardZ = Math.cos(angle);
-    for (let i = 1; i <= 10; i++) {
-      const dist = i * 2.2;
-      points.push(new THREE.Vector3(p.x + forwardX * dist, 0.08, p.z + forwardZ * dist));
-    }
-
     const pos = this.pathLine.geometry.attributes.position.array;
-    for (let i = 0; i < points.length && i < 11; i++) {
-      pos[i * 3] = points[i].x;
-      pos[i * 3 + 1] = points[i].y;
-      pos[i * 3 + 2] = points[i].z;
+    const baseAngle = this.mesh.rotation.y;
+    const halfWidth = 0.88;
+    const stepDist = 1.65;
+
+    let x = this.mesh.position.x + Math.sin(baseAngle) * 1.6;
+    let z = this.mesh.position.z + Math.cos(baseAngle) * 1.6;
+    let heading = baseAngle;
+    const turnPerStep = this.steeringAngle * 0.19;
+
+    for (let i = 0; i <= PATH_SEGMENTS; i++) {
+      const rightX = Math.cos(heading);
+      const rightZ = -Math.sin(heading);
+      const idx = i * 6;
+      const taper = 1.0 - (i / PATH_SEGMENTS) * 0.35;
+      const w = halfWidth * taper;
+
+      pos[idx] = x - rightX * w;
+      pos[idx + 1] = 0.095;
+      pos[idx + 2] = z - rightZ * w;
+
+      pos[idx + 3] = x + rightX * w;
+      pos[idx + 4] = 0.095;
+      pos[idx + 5] = z + rightZ * w;
+
+      heading += turnPerStep;
+      x += Math.sin(heading) * stepDist;
+      z += Math.cos(heading) * stepDist;
     }
+
     this.pathLine.geometry.attributes.position.needsUpdate = true;
   }
 
   dispose() {
     this.scene.remove(this.mesh);
     if (this.pathLine) this.scene.remove(this.pathLine);
+    if (this.bboxPool) {
+      this.bboxPool.forEach((b) => this.scene.remove(b.mesh));
+    }
   }
 }
