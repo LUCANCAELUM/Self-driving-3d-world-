@@ -299,8 +299,8 @@
     <!-- Dashcam Top HUD Header -->
     <div class="dashcam-top-bar">
       <div class="dashcam-rec-group">
-        <span class="dashcam-rec-dot"></span>
-        <span class="dashcam-rec-text">REC</span>
+        <span class="dashcam-rec-dot" id="dashcam-rec-dot"></span>
+        <span class="dashcam-rec-text" id="dashcam-rec-text">REC</span>
         <span class="dashcam-timer" id="dashcam-timer">00:00:00</span>
       </div>
       <div class="dashcam-cam-meta">
@@ -344,8 +344,13 @@
   <!-- Dashcam Replay Scrubber Bar (shown during Replay or Dashcam mode) -->
   <div class="hud-panel replay-bar" id="replay-bar" style="display: none;">
     <span class="replay-badge" id="replay-badge">BUFFER</span>
+    <button class="btn secondary xs" id="btn-replay-incident" title="Jump ~1.4s before latest incident marker" disabled>⏮ Incident</button>
     <button class="btn secondary xs" id="btn-replay-play" title="Play or pause replay">Play</button>
-    <input type="range" id="replay-scrubber" min="0" max="0" step="1" value="0" />
+    <div class="replay-track-wrap">
+      <div class="replay-markers" id="replay-markers"></div>
+      <input type="range" id="replay-scrubber" min="0" max="0" step="0.1" value="0" aria-label="15-second replay scrubber" />
+    </div>
+    <button class="btn secondary xs replay-rate-btn" id="btn-replay-rate" title="Cycle replay playback speed (0.25x / 0.5x / 1x / 2x)">1x</button>
     <span class="replay-time" id="replay-time">LIVE</span>
     <button class="btn secondary xs" id="btn-replay-exit" title="Return to live simulation">Live</button>
     <button class="btn xs" id="btn-replay-export" title="Download high-res dashcam PNG with OSD telemetry">Export PNG</button>
@@ -407,7 +412,7 @@
   </div>
 
   <div class="hint">
-    <span>Drag to orbit · Scroll to zoom · Click car to follow · Click traffic light to toggle · Keys: <strong>Tab</strong> car, <strong>C</strong> camera, <strong>N</strong> weather, <strong>Z</strong> Zen mode</span>
+    <span>Drag to orbit · Scroll to zoom · Click car to follow · Keys: <strong>Tab</strong> car, <strong>C</strong> camera, <strong>N</strong> weather, <strong>P</strong> replay, <strong>Z</strong> Zen mode</span>
   </div>
 
   <script type="module" src="/src/main.js"></script>

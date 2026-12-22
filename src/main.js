@@ -95,7 +95,7 @@ const maxAnisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
 const world = new CityWorld(scene, maxAnisotropy);
 const pedestrianSystem = new PedestrianSystem(scene, world);
 const trafficEngine = new TrafficDensityEngine(world);
-const replayBuffer = new ReplayBuffer(15, 0.25);
+const replayBuffer = new ReplayBuffer(15, 0.2);
 
 const incidentsFeed = document.getElementById('incidents-feed');
 const hazardCountBadge = document.getElementById('hazard-count-badge');
@@ -132,9 +132,15 @@ function updateHazardBadge() {
   hazardCountBadge.textContent = String(count);
 }
 
+let lastStampedIncidentRef = null;
 const incidentManager = new IncidentManager(scene, world, (events) => {
   renderIncidentFeed(events);
   updateHazardBadge();
+  const newest = events?.[0];
+  if (newest && newest !== lastStampedIncidentRef && (newest.severity === 'warn' || newest.severity === 'alert')) {
+    lastStampedIncidentRef = newest;
+    replayBuffer.markIncident(newest.message, newest.severity);
+  }
 });
 
 // Autonomous Fleet
@@ -181,6 +187,8 @@ const manualHelpBadge = document.getElementById('manual-help-badge');
 
 // Dashcam OSD Elements
 const dashcamOsd = document.getElementById('dashcam-osd');
+const dashcamRecDot = document.getElementById('dashcam-rec-dot');
+const dashcamRecText = document.getElementById('dashcam-rec-text');
 const dashcamTimer = document.getElementById('dashcam-timer');
 const dashcamTimestamp = document.getElementById('dashcam-timestamp');
 const dashcamGps = document.getElementById('dashcam-gps');
@@ -224,8 +232,11 @@ const scenarioButtons = document.querySelectorAll('[data-scenario]');
 
 const replayBar = document.getElementById('replay-bar');
 const replayBadge = document.getElementById('replay-badge');
+const btnReplayIncident = document.getElementById('btn-replay-incident');
 const btnReplayPlay = document.getElementById('btn-replay-play');
+const replayMarkers = document.getElementById('replay-markers');
 const replayScrubber = document.getElementById('replay-scrubber');
+const btnReplayRate = document.getElementById('btn-replay-rate');
 const replayTime = document.getElementById('replay-time');
 const btnReplayExit = document.getElementById('btn-replay-exit');
 const btnReplayExport = document.getElementById('btn-replay-export');
@@ -684,6 +695,30 @@ function triggerSnapshot() {
 btnSnapshot?.addEventListener('click', triggerSnapshot);
 btnReplayExport?.addEventListener('click', triggerSnapshot);
 
+const REPLAY_RATES = [0.25, 0.5, 1.0, 2.0];
+let lastMarkerSignature = '';
+
+function enterReplayAt(startIndex = null, toastMsg = 'Dashcam replay active') {
+  if (!replayBuffer.enter(startIndex)) {
+    showToast('Buffering replay frames… wait 1s');
+    if (replayBar) replayBar.style.display = 'flex';
+    return false;
+  }
+  if (replayBar) replayBar.style.display = 'flex';
+  btnReplayToggle?.classList.add('active');
+  syncReplayUI();
+  if (toastMsg) showToast(toastMsg);
+  return true;
+}
+
+function exitReplay() {
+  replayBuffer.exit();
+  btnReplayToggle?.classList.remove('active');
+  if (replayBar && cameraMode !== 'dashcam') replayBar.style.display = 'none';
+  syncReplayUI();
+  showToast('Returned to live simulation');
+}
+
 function syncReplayUI() {
   if (!replayBar) return;
   const maxIdx = Math.max(0, replayBuffer.frames.length - 1);
@@ -692,17 +727,47 @@ function syncReplayUI() {
     replayScrubber.value = String(replayBuffer.active ? replayBuffer.cursor : maxIdx);
   }
   if (replayBadge) {
-    replayBadge.textContent = replayBuffer.active ? 'REPLAY' : 'BUFFER';
+    const bufSec = Math.round(replayBuffer.getBufferedSeconds());
+    replayBadge.textContent = replayBuffer.active ? 'REPLAY' : `BUF ${bufSec}s`;
     replayBadge.classList.toggle('is-replay', replayBuffer.active);
   }
   if (btnReplayPlay) {
     btnReplayPlay.textContent = replayBuffer.playing ? 'Pause' : 'Play';
   }
+  if (btnReplayRate) {
+    btnReplayRate.textContent = `${replayBuffer.playbackRate}x`;
+  }
   if (replayTime) {
-    if (!replayBuffer.active) {
-      replayTime.textContent = 'LIVE';
-    } else {
-      replayTime.textContent = `${replayBuffer.getOffsetSeconds().toFixed(1)}s`;
+    replayTime.textContent = replayBuffer.active
+      ? `${replayBuffer.getOffsetSeconds().toFixed(1)}s`
+      : 'LIVE';
+  }
+
+  const markers = replayBuffer.getIncidentMarkers();
+  if (btnReplayIncident) {
+    btnReplayIncident.disabled = markers.length === 0;
+  }
+  if (replayMarkers) {
+    const sig = `${maxIdx}:${markers.map((m) => `${m.index}:${m.kind}`).join(',')}`;
+    if (sig !== lastMarkerSignature) {
+      lastMarkerSignature = sig;
+      replayMarkers.replaceChildren();
+      const denom = Math.max(1, maxIdx);
+      const leadFrames = Math.round(1.4 / replayBuffer.sampleInterval);
+      for (const m of markers) {
+        const dot = document.createElement('button');
+        dot.type = 'button';
+        dot.className = `replay-marker ${m.kind === 'alert' ? 'is-alert' : 'is-warn'}`;
+        dot.style.left = `${(m.index / denom) * 100}%`;
+        dot.title = `${m.label} (click to replay)`;
+        dot.setAttribute('aria-label', `Jump to incident: ${m.label}`);
+        dot.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          sound.playClick();
+          enterReplayAt(Math.max(0, m.index - leadFrames), `Incident: ${m.label}`);
+        });
+        replayMarkers.appendChild(dot);
+      }
     }
   }
 }
@@ -714,49 +779,77 @@ btnReplayToggle?.addEventListener('click', () => {
     btnReplayToggle.classList.remove('active');
     return;
   }
-  if (replayBuffer.frames.length < 2) {
-    showToast('Buffering replay frames… wait 1s');
-    if (replayBar) replayBar.style.display = 'flex';
+  if (replayBuffer.active) {
+    exitReplay();
     return;
   }
-  replayBuffer.enter();
+  enterReplayAt(null, 'Dashcam replay active — ←/→ step frames');
+});
+
+btnReplayIncident?.addEventListener('click', () => {
+  sound.playClick();
+  if (replayBuffer.frames.length < 2) {
+    showToast('Buffering replay frames… wait 1s');
+    return;
+  }
+  if (!replayBuffer.active) {
+    replayBuffer.active = true;
+    replayBuffer.cursor = replayBuffer.frames.length - 1;
+  }
+  const hit = replayBuffer.jumpToPrevIncident();
+  if (!hit) {
+    showToast('No incident markers in buffer yet');
+    return;
+  }
   if (replayBar) replayBar.style.display = 'flex';
-  btnReplayToggle.classList.add('active');
+  btnReplayToggle?.classList.add('active');
   syncReplayUI();
-  showToast('Dashcam replay active');
+  showToast(`Replaying: ${hit.label}`);
 });
 
 btnReplayPlay?.addEventListener('click', () => {
   sound.playClick();
   if (!replayBuffer.active) {
-    if (!replayBuffer.enter()) {
-      showToast('Buffering replay frames…');
-      return;
-    }
+    enterReplayAt();
   } else {
     replayBuffer.playing = !replayBuffer.playing;
+    syncReplayUI();
   }
+});
+
+btnReplayRate?.addEventListener('click', () => {
+  sound.playClick();
+  const idx = REPLAY_RATES.indexOf(replayBuffer.playbackRate);
+  const next = REPLAY_RATES[(idx + 1) % REPLAY_RATES.length];
+  replayBuffer.setPlaybackRate(next);
   syncReplayUI();
+  showToast(`Replay speed: ${next}x`);
 });
 
 btnReplayExit?.addEventListener('click', () => {
   sound.playClick();
-  replayBuffer.exit();
-  btnReplayToggle?.classList.remove('active');
-  if (replayBar && cameraMode !== 'dashcam') replayBar.style.display = 'none';
-  syncReplayUI();
-  showToast('Returned to live simulation');
+  exitReplay();
 });
 
 replayScrubber?.addEventListener('input', (e) => {
-  const idx = parseInt(e.target.value, 10);
+  const idx = parseFloat(e.target.value);
   if (!replayBuffer.active && replayBuffer.frames.length >= 2) {
     replayBuffer.active = true;
+    btnReplayToggle?.classList.add('active');
   }
   replayBuffer.playing = false;
   replayBuffer.setCursor(idx);
-  const frame = replayBuffer.frames[replayBuffer.cursor];
-  replayBuffer.applyFrame(frame, cars, pedestrianSystem.pedestrians, world);
+  const baseIdx = Math.floor(replayBuffer.cursor);
+  const nextIdx = Math.min(replayBuffer.frames.length - 1, baseIdx + 1);
+  const alpha = Math.max(0, Math.min(1, replayBuffer.cursor - baseIdx));
+  replayBuffer.applyInterpolated(
+    replayBuffer.frames[baseIdx],
+    replayBuffer.frames[nextIdx],
+    alpha,
+    cars,
+    pedestrianSystem.pedestrians,
+    world
+  );
   syncReplayUI();
 });
 
@@ -802,6 +895,32 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.key === 'z' || e.key === 'Z') {
     setZenMode(!document.body.classList.contains('zen-mode'));
+  }
+  if (e.key === 'p' || e.key === 'P') {
+    if (replayBuffer.active) {
+      exitReplay();
+    } else if (replayBuffer.getIncidentMarkers().length > 0 && replayBuffer.frames.length >= 2) {
+      replayBuffer.active = true;
+      replayBuffer.cursor = replayBuffer.frames.length - 1;
+      const hit = replayBuffer.jumpToPrevIncident();
+      if (replayBar) replayBar.style.display = 'flex';
+      btnReplayToggle?.classList.add('active');
+      syncReplayUI();
+      showToast(hit ? `Replaying: ${hit.label}` : 'Dashcam replay active');
+    } else {
+      enterReplayAt(null, 'Dashcam replay active — ←/→ step frames');
+    }
+  }
+  if (replayBuffer.active && !(car && car.isManual)) {
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      replayBuffer.stepFrame(-1);
+      syncReplayUI();
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      replayBuffer.stepFrame(1);
+      syncReplayUI();
+    }
   }
   if (e.key === 'Escape' && incidentManager.placementMode) {
     setHazardTool(null);
@@ -1066,11 +1185,23 @@ function updateTelemetry(targetCar) {
     const msStr = String(now.getMilliseconds()).padStart(3, '0');
     if (dashcamTimestamp) dashcamTimestamp.textContent = `${dateStr}.${msStr}`;
 
-    const simSec = Math.floor(clock.getElapsedTime());
-    const hh = String(Math.floor(simSec / 3600)).padStart(2, '0');
-    const mm = String(Math.floor((simSec % 3600) / 60)).padStart(2, '0');
-    const ss = String(simSec % 60).padStart(2, '0');
-    if (dashcamTimer) dashcamTimer.textContent = `${hh}:${mm}:${ss}`;
+    const isReplay = replayBuffer.active;
+    if (dashcamRecDot) dashcamRecDot.classList.toggle('is-replay', isReplay);
+    if (dashcamRecText) {
+      dashcamRecText.classList.toggle('is-replay', isReplay);
+      dashcamRecText.textContent = isReplay ? 'REPLAY' : 'REC';
+    }
+    if (isReplay) {
+      if (dashcamTimer) {
+        dashcamTimer.textContent = `${replayBuffer.getOffsetSeconds().toFixed(1)}s · ${replayBuffer.playbackRate}x`;
+      }
+    } else {
+      const simSec = Math.floor(clock.getElapsedTime());
+      const hh = String(Math.floor(simSec / 3600)).padStart(2, '0');
+      const mm = String(Math.floor((simSec % 3600) / 60)).padStart(2, '0');
+      const ss = String(simSec % 60).padStart(2, '0');
+      if (dashcamTimer) dashcamTimer.textContent = `${hh}:${mm}:${ss}`;
+    }
 
     const gps = getGPSCoordinates(targetCar.mesh.position.x, targetCar.mesh.position.z);
     if (dashcamGps) dashcamGps.textContent = `LAT: ${gps.latStr} · LON: ${gps.lonStr} · ALT: ${gps.alt}m`;
